@@ -1,0 +1,93 @@
+// Package roadmap reads docs/roadmap.toml and computes everything plandeck shows.
+package roadmap
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"regexp"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+)
+
+type Status string
+
+const (
+	Open    Status = "open"
+	Running Status = "running"
+	Done    Status = "done"
+)
+
+type Roadmap struct {
+	Groups []Group `toml:"group"`
+}
+
+type Group struct {
+	Name  string `toml:"name"`
+	Plan  string `toml:"plan"`
+	Tasks []Task `toml:"task"`
+}
+
+type Task struct {
+	ID     string   `toml:"id"`
+	Title  string   `toml:"title"`
+	Status Status   `toml:"status"`
+	Needs  []string `toml:"needs"`
+	After  []string `toml:"after"`
+	Note   string   `toml:"note"`
+}
+
+// Parse decodes data. Problems are complete lines prefixed with display:
+// "docs/roadmap.toml:42: <msg>" for syntax errors, "docs/roadmap.toml: unknown key group.task.prio".
+func Parse(data []byte, display string) (Roadmap, []string) {
+	var r Roadmap
+	md, err := toml.Decode(string(data), &r)
+	if err != nil {
+		var perr toml.ParseError
+		if errors.As(err, &perr) {
+			return Roadmap{}, []string{fmt.Sprintf("%s:%d: %s", display, perr.Position.Line, perr.Message)}
+		}
+		return Roadmap{}, []string{decodeProblem(err, display)}
+	}
+	var problems []string
+	for _, key := range md.Undecoded() {
+		problems = append(problems, fmt.Sprintf("%s: unknown key %s", display, key))
+	}
+	return r, problems
+}
+
+// Load reads path, parses it and, if parsing succeeded, checks it.
+func Load(path, display string) (Roadmap, []string) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Roadmap{}, []string{display + ": file not found"}
+	}
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		err = pe.Err // the OS path would repeat display with the system's separators
+	}
+	if err != nil {
+		return Roadmap{}, []string{fmt.Sprintf("%s: %s", display, err)}
+	}
+	r, problems := Parse(data, display)
+	if len(problems) > 0 {
+		return r, problems
+	}
+	return r, Check(r)
+}
+
+// The toml library reports type mismatches as plain text: `toml: line 4 (last key "group.task.id"): incompatible types: ...`.
+var decodeErr = regexp.MustCompile(`^toml: line (\d+) \(last key "([^"]*)"\): (.*)$`)
+
+func decodeProblem(err error, display string) string {
+	m := decodeErr.FindStringSubmatch(err.Error())
+	if m == nil {
+		return fmt.Sprintf("%s: %s", display, err)
+	}
+	line, key, msg := m[1], m[2], m[3]
+	if strings.HasSuffix(msg, "destination has type string") {
+		return fmt.Sprintf("%s:%s: %s must be a string in quotes", display, line, key)
+	}
+	return fmt.Sprintf("%s:%s: %s: %s", display, line, key, msg)
+}

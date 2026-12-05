@@ -1,0 +1,91 @@
+// Types mirror internal/roadmap/model.go one to one.
+
+export type Status = "open" | "running" | "done"
+export type State = "done" | "running" | "ready" | "waiting"
+
+export type Model = {
+  groups: GroupInfo[]
+  tasks: TaskView[] // file order
+  edges: Edge[]
+  problems: string[]
+  worktrees: WorktreeInfo[] // the other worktrees of the repository, for the branch choice
+  notices: string[] // conflicts, left-out branches and worktree problems; the view is still current
+}
+
+export type WorktreeInfo = { label: string; included: boolean }
+
+// Origin tells how one branch changed a task.
+export type Origin = { branch: string; new?: boolean; status?: Status; fields: string[] }
+
+// originText words an origin for a card: "new in b", "running in b" or "changed in b".
+export function originText(o: Origin): string {
+  if (o.new) return `new in ${o.branch}`
+  if (o.status) return `${o.status} in ${o.branch}`
+  return `changed in ${o.branch}`
+}
+
+export type GroupInfo = { name: string; plan?: string; view: GroupView }
+
+// GroupView is the graph of one group: its tasks plus their direct prerequisites from other groups (foreign).
+export type GroupView = {
+  foreign: string[]
+  open: Record<string, Position>
+  all: Record<string, Position>
+  edges: number[] // indexes into Model.edges
+  implied: number[]
+  impliedOpen: number[]
+}
+
+export type TaskView = {
+  id: string
+  title: string
+  note?: string
+  group: string
+  status: Status
+  state: State
+  needs: string[]
+  after: string[]
+  ancestors: string[]
+  descendants: string[]
+  skippedAfter: string[]
+  open: Position | null
+  all: Position
+  critical: boolean
+  origins: Origin[] // branches that changed the task
+}
+
+export type Position = { column: number; row: number }
+
+export type Edge = {
+  from: string
+  to: string
+  kind: "needs" | "after"
+  critical: boolean
+  implied: boolean // another path covers it among all tasks
+  impliedOpen: boolean // the same among tasks that are not done
+}
+
+// Board column order (the way work flows: waiting, ready, running, done), labels and the dot colour that marks a state everywhere.
+export const states: { state: State; label: string; dot: string }[] = [
+  { state: "waiting", label: "Waiting", dot: "border-[1.5px] border-neutral-400 dark:border-neutral-500" }, // hollow: not startable yet
+  { state: "ready", label: "Ready", dot: "bg-emerald-500" },
+  { state: "running", label: "Running", dot: "bg-blue-500" },
+  { state: "done", label: "Done", dot: "bg-neutral-400 dark:bg-neutral-500" },
+]
+
+export const stateInfo = Object.fromEntries(states.map((s) => [s.state, s])) as Record<State, (typeof states)[number]>
+
+// stateMap maps every task id to its state, for dependency chips.
+export function stateMap(model: Model): Map<string, State> {
+  return new Map(model.tasks.map((t) => [t.id, t.state]))
+}
+
+export type Highlight = "selected" | "related" | "faded" | null
+
+// highlighter tells how a task looks while selected is chosen: the task itself, what it builds on and what waits for it stay, the rest fades.
+export function highlighter(model: Model, selected: string | null): (id: string) => Highlight {
+  const sel = model.tasks.find((t) => t.id === selected)
+  if (!sel) return () => null
+  const related = new Set([...sel.ancestors, ...sel.descendants])
+  return (id) => (id === sel.id ? "selected" : related.has(id) ? "related" : "faded")
+}

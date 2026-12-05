@@ -1,0 +1,415 @@
+package server
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
+)
+
+func gardenshare(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("../../testdata/gardenshare/docs/roadmap.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// write replaces path atomically, the way editors save, so the watcher never sees a half-written file.
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// start serves a roadmap holding content and returns its path and a function that waits for the next SSE event.
+func start(t *testing.T, content string) (path string, next func() roadmap.Model) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "docs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path = filepath.Join(dir, "roadmap.toml")
+	write(t, path, content)
+	return path, serve(t, path, "")
+}
+
+// serve serves the roadmap at path, opens /api/events with query and returns a function that waits for the next event.
+func serve(t *testing.T, path, query string) func() roadmap.Model {
+	t.Helper()
+	s := New(path, "docs/roadmap.toml")
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel) // runs before ts.Close, which waits for the open event stream
+	go s.Watch(ctx, 10*time.Millisecond)
+
+	req, err := http.NewRequestWithContext(ctx, "GET", ts.URL+"/api/events"+query, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("content type %q", ct)
+	}
+	events := make(chan roadmap.Model)
+	go func() {
+		defer resp.Body.Close()
+		lines := bufio.NewScanner(resp.Body)
+		lines.Buffer(nil, 1<<20)
+		for lines.Scan() {
+			data, ok := strings.CutPrefix(lines.Text(), "data: ")
+			if !ok {
+				continue
+			}
+			var m roadmap.Model
+			if err := json.Unmarshal([]byte(data), &m); err != nil {
+				t.Errorf("event %q: %v", data, err)
+				return
+			}
+			select {
+			case events <- m:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return func() roadmap.Model {
+		t.Helper()
+		select {
+		case m := <-events:
+			return m
+		case <-time.After(2 * time.Second):
+			t.Fatal("no event within 2s")
+			return roadmap.Model{}
+		}
+	}
+}
+
+func task(m roadmap.Model, id string) roadmap.TaskView {
+	for _, t := range m.Tasks {
+		if t.ID == id {
+			return t
+		}
+	}
+	return roadmap.TaskView{}
+}
+
+func TestEventsSendsModelImmediately(t *testing.T) {
+	_, next := start(t, gardenshare(t))
+	m := next()
+	if len(m.Tasks) != 35 || m.Problems == nil || len(m.Problems) != 0 {
+		t.Fatalf("tasks %d, problems %#v", len(m.Tasks), m.Problems)
+	}
+	if m.Worktrees == nil || len(m.Worktrees) != 0 || m.Notices == nil || len(m.Notices) != 0 {
+		t.Fatalf("outside git: worktrees %#v, notices %#v", m.Worktrees, m.Notices)
+	}
+}
+
+func TestEventsOnChange(t *testing.T) {
+	content := gardenshare(t)
+	path, next := start(t, content)
+	next()
+	// Git may check the fixture out with CRLF, so find T.4's status without spelling out line endings.
+	before, after, ok := strings.Cut(content, `id = "T.4"`)
+	if !ok || !strings.Contains(after, `status = "open"`) {
+		t.Fatal("T.4 not found in fixture")
+	}
+	changed := before + `id = "T.4"` + strings.Replace(after, `status = "open"`, `status = "done"`, 1)
+	write(t, path, changed)
+	if got := task(next(), "T.4").Status; got != roadmap.Done {
+		t.Fatalf("T.4 status %q", got)
+	}
+}
+
+func TestEventsKeepLastValidOnError(t *testing.T) {
+	content := gardenshare(t)
+	path, next := start(t, content)
+	next()
+	broken := strings.Replace(content, "needs = [\"T.4\", \"T.7\"]", "needs = [\"T.4\", \"T.7\", \"T.8\"]", 1)
+	if broken == content {
+		t.Fatal("needs of H.7 not found in fixture")
+	}
+	write(t, path, broken)
+	m := next()
+	if !slices.Contains(m.Problems, `H.7: needs unknown id "T.8"`) || len(m.Tasks) != 35 {
+		t.Fatalf("tasks %d, problems %q", len(m.Tasks), m.Problems)
+	}
+}
+
+func TestEventsRecoverAfterRemove(t *testing.T) {
+	content := gardenshare(t)
+	path, next := start(t, content)
+	next()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if m := next(); len(m.Problems) != 1 || len(m.Tasks) != 35 {
+		t.Fatalf("after remove: tasks %d, problems %q", len(m.Tasks), m.Problems)
+	}
+	write(t, path, content)
+	if m := next(); len(m.Problems) != 0 || len(m.Tasks) != 35 {
+		t.Fatalf("after restore: tasks %d, problems %q", len(m.Tasks), m.Problems)
+	}
+}
+
+// A file that cannot be read for a moment, as when a writer on Windows holds it locked, is read
+// again on the next poll even though its time and size stay the same.
+func TestEventsRecoverAfterReadError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("chmod cannot make a file unreadable on windows")
+	}
+	content := gardenshare(t)
+	path, next := start(t, content)
+	next()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(content), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+	if m := next(); len(m.Problems) != 1 || len(m.Tasks) != 35 {
+		t.Fatalf("unreadable: tasks %d, problems %q", len(m.Tasks), m.Problems)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m := next(); len(m.Problems) != 0 || len(m.Tasks) != 35 {
+		t.Fatalf("readable again: tasks %d, problems %q", len(m.Tasks), m.Problems)
+	}
+}
+
+func TestEventsRemoveAfterError(t *testing.T) {
+	path, next := start(t, "[[group]\n")
+	if m := next(); len(m.Problems) != 1 {
+		t.Fatalf("invalid: problems %q", m.Problems)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if m := next(); len(m.Problems) != 1 || m.Problems[0] != "docs/roadmap.toml: file not found" {
+		t.Fatalf("after remove: problems %q", m.Problems)
+	}
+}
+
+func TestEventsInvalidAtStart(t *testing.T) {
+	_, next := start(t, "[[group]]\nname = \"A\"\n"+
+		"[[group.task]]\nid = \"a\"\ntitle = \"a\"\nstatus = \"open\"\nneeds = [\"b\"]\n"+
+		"[[group.task]]\nid = \"b\"\ntitle = \"b\"\nstatus = \"open\"\nneeds = [\"a\"]\n")
+	m := next()
+	if m.Tasks == nil || len(m.Tasks) != 0 || len(m.Problems) != 1 || !strings.HasPrefix(m.Problems[0], "cycle: ") {
+		t.Fatalf("tasks %#v, problems %q", m.Tasks, m.Problems)
+	}
+}
+
+func TestServesIndex(t *testing.T) {
+	ts := httptest.NewServer(New("unused", "docs/roadmap.toml").Handler())
+	defer ts.Close()
+	resp, err := http.Get(ts.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("status %d, content type %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+}
+
+// Each project gets the same port on every start, so the browser keeps its settings for it.
+func TestListenUsesPortFromPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "docs", "roadmap.toml")
+	first, err := listen(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := first.Addr().(*net.TCPAddr).Port
+	first.Close()
+	if port < 20000 || port >= 30000 {
+		t.Fatalf("port %d outside 20000-29999", port)
+	}
+	again, err := listen(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if p := again.Addr().(*net.TCPAddr).Port; p != port {
+		t.Fatalf("second start on port %d, first on %d", p, port)
+	}
+}
+
+func TestListenFallsBackWhenTaken(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "docs", "roadmap.toml")
+	first, err := listen(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := listen(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if second.Addr().String() == first.Addr().String() {
+		t.Fatal("both on the same address")
+	}
+}
+
+func TestBrowserCommand(t *testing.T) {
+	u := "http://127.0.0.1:4711"
+	if got, want := browserCommand("darwin", u), []string{"open", u}; !slices.Equal(got, want) {
+		t.Errorf("darwin: got %q, want %q", got, want)
+	}
+	if got, want := browserCommand("windows", u), []string{"rundll32", "url.dll,FileProtocolHandler", u}; !slices.Equal(got, want) {
+		t.Errorf("windows: got %q, want %q", got, want)
+	}
+}
+
+const small = `[[group]]
+name = "A"
+
+[[group.task]]
+id = "a"
+title = "First"
+status = "open"
+
+[[group.task]]
+id = "b"
+title = "Second"
+status = "open"
+needs = ["a"]
+`
+
+// setA returns small with task a in status.
+func setA(status string) string {
+	return strings.Replace(small, `status = "open"`, `status = "`+status+`"`, 1)
+}
+
+// gitRepo creates a repository holding small, committed, and returns the path of its roadmap and a
+// function that adds a worktree on a new branch and returns the path of the worktree's roadmap.
+func gitRepo(t *testing.T) (path string, add func(branch string) string, git func(args ...string)) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	tmp := t.TempDir()
+	base := filepath.Join(tmp, "main")
+	git = func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", base, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(base, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path = filepath.Join(base, "docs", "roadmap.toml")
+	write(t, path, small)
+	git("init", "-q", "-b", "main")
+	git("add", ".")
+	git("commit", "-q", "-m", "init")
+	add = func(branch string) string {
+		t.Helper()
+		dir := filepath.Join(tmp, branch)
+		git("worktree", "add", "-q", "-b", branch, dir)
+		return filepath.Join(dir, "docs", "roadmap.toml")
+	}
+	return path, add, git
+}
+
+// await returns the first event for which ok holds.
+func await(t *testing.T, next func() roadmap.Model, ok func(roadmap.Model) bool) roadmap.Model {
+	t.Helper()
+	for {
+		if m := next(); ok(m) {
+			return m
+		}
+	}
+}
+
+func TestEventsMergeWorktree(t *testing.T) {
+	path, add, _ := gitRepo(t)
+	write(t, add("feature"), setA("running"))
+	m := await(t, serve(t, path, ""), func(m roadmap.Model) bool { return task(m, "a").Status == roadmap.Running })
+	if got := task(m, "a").Origins; !reflect.DeepEqual(got, []roadmap.Origin{{Branch: "feature", Status: roadmap.Running, Fields: []string{}}}) {
+		t.Fatalf("origins %+v", got)
+	}
+	if !reflect.DeepEqual(m.Worktrees, []roadmap.WorktreeInfo{{Label: "feature", Included: true}}) || len(m.Notices) != 0 {
+		t.Fatalf("worktrees %+v, notices %q", m.Worktrees, m.Notices)
+	}
+}
+
+func TestEventsExclude(t *testing.T) {
+	path, add, _ := gitRepo(t)
+	write(t, add("feature"), setA("running"))
+	m := await(t, serve(t, path, "?exclude=feature&exclude=gone"), func(m roadmap.Model) bool { return len(m.Worktrees) > 0 })
+	if task(m, "a").Status != roadmap.Open || !reflect.DeepEqual(m.Worktrees, []roadmap.WorktreeInfo{{Label: "feature", Included: false}}) {
+		t.Fatalf("a %s, worktrees %+v", task(m, "a").Status, m.Worktrees)
+	}
+}
+
+func TestEventsNewWorktreeAppears(t *testing.T) {
+	path, add, _ := gitRepo(t)
+	next := serve(t, path, "")
+	if m := next(); len(m.Worktrees) != 0 {
+		t.Fatalf("worktrees %+v", m.Worktrees)
+	}
+	write(t, add("feature"), setA("done"))
+	await(t, next, func(m roadmap.Model) bool { return task(m, "a").Status == roadmap.Done })
+}
+
+func TestEventsWorktreeRemoved(t *testing.T) {
+	path, add, git := gitRepo(t)
+	wt := add("feature")
+	write(t, wt, setA("running"))
+	next := serve(t, path, "")
+	await(t, next, func(m roadmap.Model) bool { return task(m, "a").Status == roadmap.Running })
+	git("worktree", "remove", "--force", filepath.Dir(filepath.Dir(wt)))
+	m := await(t, next, func(m roadmap.Model) bool {
+		if len(m.Notices) > 0 {
+			t.Fatalf("notices while the worktree goes away: %q", m.Notices)
+		}
+		return len(m.Worktrees) == 0
+	})
+	if task(m, "a").Status != roadmap.Open || len(m.Notices) != 0 {
+		t.Fatalf("a %s, notices %q", task(m, "a").Status, m.Notices)
+	}
+}
+
+func TestEventsBrokenWorktreeKeepsLastValid(t *testing.T) {
+	path, add, _ := gitRepo(t)
+	wt := add("feature")
+	write(t, wt, setA("running"))
+	next := serve(t, path, "")
+	await(t, next, func(m roadmap.Model) bool { return task(m, "a").Status == roadmap.Running })
+	write(t, wt, "[[group")
+	m := await(t, next, func(m roadmap.Model) bool { return len(m.Notices) > 0 })
+	if task(m, "a").Status != roadmap.Running || len(m.Notices) != 1 ||
+		!strings.HasPrefix(m.Notices[0], "feature: docs/roadmap.toml:") || !strings.HasSuffix(m.Notices[0], "(showing its last valid state)") {
+		t.Fatalf("a %s, notices %q", task(m, "a").Status, m.Notices)
+	}
+}

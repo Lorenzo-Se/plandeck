@@ -1,0 +1,61 @@
+import { FileText, GitBranch, X } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Inline, StateDot } from "./Inline"
+import { originText, stateInfo, stateMap, type Model } from "./model"
+import { Deps } from "./TaskCard"
+
+export function TaskDetail({ model, id, onClose }: { model: Model; id: string; onClose: () => void }) {
+  const task = model.tasks.find((t) => t.id === id)
+  if (!task) return null
+  const plan = model.groups.find((g) => g.name === task.group)?.plan
+  return (
+    <Card className="fixed right-4 bottom-4 max-h-[60vh] w-[26rem] gap-4 overflow-y-auto py-4 shadow-lg transition-[opacity,translate] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] starting:translate-y-2 starting:opacity-0 motion-reduce:starting:translate-y-0">
+      <CardHeader className="px-4">
+        <CardTitle className="leading-snug text-balance">
+          <span className="text-muted-foreground mr-1 font-mono text-sm">{task.id}</span>{" "}
+          <Inline text={task.title} />
+        </CardTitle>
+        <CardDescription className="flex items-center gap-1.5">
+          <StateDot state={task.state} />
+          {stateInfo[task.state].label} · {task.group}
+        </CardDescription>
+        <CardAction>
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Clear selection (Esc)">
+            <X />
+          </Button>
+        </CardAction>
+      </CardHeader>
+      {(task.note || plan || task.needs.length > 0 || task.after.length > 0 || task.origins.length > 0) && (
+        <CardContent className="flex flex-col gap-2.5 px-4 text-sm">
+          {task.note && (
+            <p className="leading-relaxed">
+              <Inline text={task.note} />
+            </p>
+          )}
+          {(task.needs.length > 0 || task.after.length > 0) && (
+            <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
+              {task.needs.length > 0 && <Deps label="needs" ids={task.needs} states={stateMap(model)} />}
+              {task.after.length > 0 && <Deps label="after" ids={task.after} states={stateMap(model)} dashed />}
+            </div>
+          )}
+          {task.origins.map((o) => (
+            <p key={o.branch} className="text-muted-foreground flex items-center gap-1.5 text-xs">
+              <GitBranch className="size-3.5 shrink-0" />
+              <span>
+                {originText(o)}
+                {o.fields.length > 0 && ` · ${o.fields.join(", ")}`}
+              </span>
+            </p>
+          ))}
+          {plan && (
+            <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+              <FileText className="size-3.5 shrink-0" />
+              <span className="font-mono">{plan}</span>
+            </p>
+          )}
+        </CardContent>
+      )}
+    </Card>
+  )
+}

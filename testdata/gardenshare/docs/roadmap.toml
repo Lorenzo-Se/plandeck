@@ -1,0 +1,246 @@
+# Example roadmap of a fictional app for community gardens, used by the tests and the screenshots.
+
+[[group]]
+name = "Groundwork"
+
+[[group.task]]
+id = "G.1"
+title = "Pick the stack and write down the decisions"
+status = "done"
+
+[[group.task]]
+id = "G.2"
+title = "Repository, CI and a deploy of an empty app"
+status = "done"
+after = ["G.1"]
+
+[[group]]
+name = "Plan 1: Accounts"
+plan = "docs/plans/1-accounts.md"
+
+[[group.task]]
+id = "A.1"
+title = "Sign-up and login with email links"
+status = "done"
+after = ["G.2"]
+
+[[group.task]]
+id = "A.2"
+title = "Roles: gardener, plot keeper, admin"
+status = "done"
+after = ["A.1"]
+
+[[group.task]]
+id = "A.3"
+title = "Profile with plot preferences"
+status = "done"
+after = ["A.2"]
+note = "fields agreed with both trial gardens"
+
+[[group.task]]
+id = "A.4"
+title = "Invite gardeners by link"
+status = "done"
+after = ["A.3"]
+note = "links expire after 7 days"
+
+[[group.task]]
+id = "A.5"
+title = "Account deletion and data export"
+status = "done"
+after = ["A.4"]
+note = "`privacy.md` §2"
+
+[[group.task]]
+id = "A.R"
+title = "Review of plan 1"
+status = "done"
+after = ["A.5"]
+
+[[group]]
+name = "Plan 2: Plot booking"
+plan = "docs/plans/2-booking.md"
+
+[[group.task]]
+id = "B.1"
+title = "Map of the plots per garden"
+status = "done"
+after = ["A.R"]
+
+[[group.task]]
+id = "B.2"
+title = "Book a plot for a season"
+status = "done"
+after = ["B.1"]
+
+[[group.task]]
+id = "B.3"
+title = "Waiting list when a garden is full"
+status = "done"
+after = ["B.2"]
+
+[[group.task]]
+id = "B.4"
+title = "Calendar for shared tools"
+status = "done"
+after = ["B.3"]
+
+[[group.task]]
+id = "B.5"
+title = "Reminders for watering duty"
+status = "done"
+after = ["B.4"]
+note = "push and email"
+
+[[group.task]]
+id = "B.R"
+title = "Review of plan 2"
+status = "done"
+after = ["B.5"]
+
+[[group]]
+name = "Plan 3: Harvest sharing"
+plan = "docs/plans/3-harvest.md"
+
+[[group.task]]
+id = "H.1"
+title = "Post surplus harvest with a photo and a pickup time"
+status = "done"
+after = ["B.R"]
+note = "tasks 1–9"
+
+[[group.task]]
+id = "H.2"
+title = "Browse and reserve offers nearby"
+status = "done"
+after = ["H.1"]
+note = "tasks 10–18"
+
+[[group.task]]
+id = "H.3"
+title = "Chat between giver and taker"
+status = "done"
+after = ["H.2"]
+note = "tasks 19–27"
+
+[[group.task]]
+id = "H.4"
+title = "Pickup confirmation and simple ratings"
+status = "done"
+after = ["H.3"]
+note = "tasks 28–34"
+
+[[group.task]]
+id = "H.5"
+title = "Moderation queue for reported posts"
+status = "done"
+after = ["H.4"]
+note = "tasks 35–41"
+
+[[group.task]]
+id = "H.6a"
+title = "Garden admin: members and plots, read-only"
+status = "done"
+after = ["H.5"]
+note = "tasks 42–50, branch `plan-3-admin-read`"
+
+[[group.task]]
+id = "H.6b"
+title = "Garden admin: edit members, plots and seasons"
+status = "running"
+after = ["H.6a"]
+note = "tasks 51–60, branch `plan-3-admin-edit`"
+
+[[group.task]]
+id = "H.7"
+title = "Offers across the gardens of a town"
+status = "open"
+needs = ["T.4", "T.7"]
+after = ["H.6b"]
+note = "`decisions.md` §4, still open"
+
+[[group.task]]
+id = "H.R"
+title = "Review of plan 3"
+status = "open"
+needs = ["H.6b", "H.7"]
+
+[[group]]
+name = "Trial with two gardens"
+
+[[group.task]]
+id = "T.1"
+title = "Find two gardens for the trial"
+status = "done"
+note = "Riverside and Hilltop agreed"
+
+[[group.task]]
+id = "T.2"
+title = "Onboard the plot keepers"
+status = "done"
+after = ["T.1"]
+
+[[group.task]]
+id = "T.3"
+title = "Import last season's plot lists"
+status = "done"
+after = ["T.2"]
+note = "from their spreadsheets"
+
+[[group.task]]
+id = "T.4"
+title = "Offline mode for the tablet in the garden shed"
+status = "open"
+
+[[group.task]]
+id = "T.5"
+title = "Collect feedback on harvest posts from ten gardeners"
+status = "open"
+needs = ["H.1"]
+
+[[group.task]]
+id = "T.6"
+title = "Write up the results of the trial in `docs/trial.md`"
+status = "open"
+needs = ["T.4", "T.5", "T.7"]
+
+[[group.task]]
+id = "T.7"
+title = "Shared pickup point for both gardens"
+status = "open"
+note = "`decisions.md` §4, decide with both gardens"
+
+[[group]]
+name = "Operations"
+
+[[group.task]]
+id = "O.1"
+title = "Backups with a tested restore"
+status = "open"
+after = ["H.R"]
+note = "nightly, kept for 30 days"
+
+[[group.task]]
+id = "O.2"
+title = "Staging with seeded demo gardens"
+status = "open"
+after = ["H.R"]
+
+[[group.task]]
+id = "O.3"
+title = "Monitoring and alerts"
+status = "open"
+after = ["H.R"]
+
+[[group.task]]
+id = "O.4"
+title = "Load test with 50 gardens"
+status = "open"
+needs = ["O.2", "H.7"]
+note = "before opening to other towns"
+
+[[group.task]]
+id = "O.5"
+title = "Launch"
+status = "open"
+needs = ["O.1", "O.3", "O.4", "H.R"]
