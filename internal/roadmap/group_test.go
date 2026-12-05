@@ -51,11 +51,11 @@ func TestGroupViewColumns(t *testing.T) {
 // An edge between two foreign tasks is not part of the view: it neither moves columns nor is drawn.
 func TestGroupViewIgnoresForeignEdges(t *testing.T) {
 	m := Build(gardenshare(t))
-	v := view(t, m, "Operations")
+	v := view(t, m, "Launch")
 	if !slices.Equal(v.Foreign, []string{"H.7", "H.R"}) {
 		t.Fatalf("foreign: %q", v.Foreign)
 	}
-	for id, want := range map[string]int{"H.R": 0, "H.7": 1, "O.1": 1} {
+	for id, want := range map[string]int{"H.R": 0, "H.7": 1, "L.1": 1} {
 		if got := v.Open[id].Column; got != want {
 			t.Errorf("%s: column %d, want %d", id, got, want)
 		}

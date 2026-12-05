@@ -33,7 +33,7 @@ func TestBuildStates(t *testing.T) {
 	want := map[State][]string{
 		"ready":   {"T.4", "T.5", "T.7"},
 		"running": {"H.6b"},
-		"waiting": {"H.7", "H.R", "T.6", "O.1", "O.2", "O.3", "O.4", "O.5"},
+		"waiting": {"H.7", "H.R", "T.6", "L.1", "L.2", "L.3", "L.4", "L.5"},
 	}
 	for state, ids := range want {
 		if !reflect.DeepEqual(got[state], ids) {
@@ -52,10 +52,10 @@ func TestBuildAncestorsDescendants(t *testing.T) {
 	if got := tasks["H.7"].Ancestors; !reflect.DeepEqual(got, wantAnc) {
 		t.Errorf("H.7 ancestors: got %v", got)
 	}
-	if got := tasks["O.5"].Descendants; len(got) != 0 {
-		t.Errorf("O.5 descendants: got %v", got)
+	if got := tasks["L.5"].Descendants; len(got) != 0 {
+		t.Errorf("L.5 descendants: got %v", got)
 	}
-	wantDesc := []string{"H.7", "H.R", "T.6", "O.1", "O.2", "O.3", "O.4", "O.5"}
+	wantDesc := []string{"H.7", "H.R", "T.6", "L.1", "L.2", "L.3", "L.4", "L.5"}
 	if got := tasks["T.4"].Descendants; !reflect.DeepEqual(got, wantDesc) {
 		t.Errorf("T.4 descendants: got %v", got)
 	}

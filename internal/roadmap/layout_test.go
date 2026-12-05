@@ -12,9 +12,9 @@ func TestOpenColumns(t *testing.T) {
 		"H.6b": 0, "T.4": 0, "T.5": 0, "T.7": 0,
 		"H.7": 1, "T.6": 1,
 		"H.R": 2,
-		"O.1": 3, "O.2": 3, "O.3": 3,
-		"O.4": 4,
-		"O.5": 5,
+		"L.1": 3, "L.2": 3, "L.3": 3,
+		"L.4": 4,
+		"L.5": 5,
 	}
 	for _, task := range m.Tasks {
 		col, open := want[task.ID]
@@ -76,7 +76,7 @@ func TestCritical(t *testing.T) {
 		}
 	}
 	slices.Sort(nodes)
-	wantNodes := []string{"H.6b", "H.7", "H.R", "O.2", "O.4", "O.5", "T.4", "T.7"}
+	wantNodes := []string{"H.6b", "H.7", "H.R", "L.2", "L.4", "L.5", "T.4", "T.7"}
 	if !reflect.DeepEqual(nodes, wantNodes) {
 		t.Errorf("critical tasks %v", nodes)
 	}
@@ -87,7 +87,7 @@ func TestCritical(t *testing.T) {
 		}
 	}
 	slices.Sort(edges)
-	wantEdges := []string{"H.6b->H.7", "H.7->H.R", "H.R->O.2", "O.2->O.4", "O.4->O.5", "T.4->H.7", "T.7->H.7"}
+	wantEdges := []string{"H.6b->H.7", "H.7->H.R", "H.R->L.2", "L.2->L.4", "L.4->L.5", "T.4->H.7", "T.7->H.7"}
 	if !reflect.DeepEqual(edges, wantEdges) {
 		t.Errorf("critical edges %v", edges)
 	}

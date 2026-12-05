@@ -211,36 +211,36 @@ status = "open"
 note = "`decisions.md` §4, decide with both gardens"
 
 [[group]]
-name = "Operations"
+name = "Launch"
 
 [[group.task]]
-id = "O.1"
+id = "L.1"
 title = "Backups with a tested restore"
 status = "open"
 after = ["H.R"]
 note = "nightly, kept for 30 days"
 
 [[group.task]]
-id = "O.2"
+id = "L.2"
 title = "Staging with seeded demo gardens"
 status = "open"
 after = ["H.R"]
 
 [[group.task]]
-id = "O.3"
+id = "L.3"
 title = "Monitoring and alerts"
 status = "open"
 after = ["H.R"]
 
 [[group.task]]
-id = "O.4"
+id = "L.4"
 title = "Load test with 50 gardens"
 status = "open"
-needs = ["O.2", "H.7"]
+needs = ["L.2", "H.7"]
 note = "before opening to other towns"
 
 [[group.task]]
-id = "O.5"
-title = "Launch"
+id = "L.5"
+title = "Go live"
 status = "open"
-needs = ["O.1", "O.3", "O.4", "H.R"]
+needs = ["L.1", "L.3", "L.4", "H.R"]
