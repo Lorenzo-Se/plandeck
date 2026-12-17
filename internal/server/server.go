@@ -35,6 +35,7 @@ type Server struct {
 	problems []string        // problems of the base file, empty when it is valid
 	repo     repo            // the git repository of the base; zero outside git
 	trees    []*tree         // the other worktrees that have the roadmap, in git's order
+	all      []entry         // every worktree, base first, with its changed files
 	polls    int
 	subs     map[chan []byte]*sub
 }
@@ -62,6 +63,14 @@ type tree struct {
 	last        roadmap.Roadmap // last valid roadmap of the worktree
 	valid       bool            // last holds a valid roadmap
 	problem     string          // first problem of the file, "" when it is valid
+}
+
+// entry is one worktree as the view lists it.
+type entry struct {
+	label   string
+	base    bool
+	roadmap bool // another worktree whose roadmap is in trees
+	files   []worktree.FileChange
 }
 
 // sub is one event stream: the branches it leaves out and the JSON it was sent last.
@@ -127,9 +136,9 @@ func (s *Server) poll(list bool) {
 		}
 	}
 	if list {
-		rp, trees := s.listTrees()
+		rp, trees, all := s.listTrees()
 		s.mu.Lock()
-		s.repo, s.trees = rp, trees
+		s.repo, s.trees, s.all = rp, trees, all
 		s.mu.Unlock()
 	}
 	for _, t := range s.trees {
@@ -163,21 +172,22 @@ func (s *Server) poll(list bool) {
 	}
 }
 
-// listTrees lists the worktrees of the base's repository. It keeps the state of worktrees it already
-// knows and reads the fork point again where a head moved. Outside git it returns none.
-func (s *Server) listTrees() (repo, []*tree) {
+// listTrees lists the worktrees of the base's repository: the ones with the roadmap as trees, every one with
+// its changed files as entries. It keeps the state of trees it already knows and reads the fork point again
+// where a head moved. Outside git it returns none.
+func (s *Server) listTrees() (repo, []*tree, []entry) {
 	wts, bi, err := worktree.List(filepath.Dir(s.path))
 	if err != nil {
-		return repo{}, nil
+		return repo{}, nil, nil
 	}
 	rp := repo{root: wts[bi].Path, label: wts[bi].Label, head: wts[bi].Head}
 	dir, err := filepath.EvalSymlinks(filepath.Dir(s.path))
 	if err != nil {
-		return repo{}, nil
+		return repo{}, nil, nil
 	}
 	rel, err := filepath.Rel(rp.root, filepath.Join(dir, filepath.Base(s.path)))
 	if err != nil {
-		return repo{}, nil
+		return repo{}, nil, nil
 	}
 	rp.rel = filepath.ToSlash(rel)
 	known := map[string]*tree{}
@@ -185,12 +195,18 @@ func (s *Server) listTrees() (repo, []*tree) {
 		known[t.path] = t
 	}
 	var trees []*tree
+	all := []entry{{label: rp.label, base: true, files: changes(rp.root)}}
 	for i, wt := range wts {
+		if i == bi {
+			continue
+		}
 		path := filepath.Join(wt.Path, filepath.FromSlash(rp.rel))
 		t := known[path]
-		// a worktree without the file is not listed; one already listed stays while its file is missing for
+		// a worktree without the file is not a tree; one already listed stays while its file is missing for
 		// a moment, showing its last valid state with a notice
-		if i == bi || t == nil && stat(path) == (stamp{}) {
+		hasRoadmap := t != nil || stat(path) != (stamp{})
+		all = append(all, entry{label: wt.Label, roadmap: hasRoadmap, files: changes(wt.Path)})
+		if !hasRoadmap {
 			continue
 		}
 		if t == nil {
@@ -207,7 +223,17 @@ func (s *Server) listTrees() (repo, []*tree) {
 		s.mu.Unlock()
 		trees = append(trees, t)
 	}
-	return rp, trees
+	return rp, trees, all
+}
+
+// changes returns the changed files of the worktree at dir; none when git fails, for example because the
+// worktree was just removed (the next list drops it).
+func changes(dir string) []worktree.FileChange {
+	files, err := worktree.Changes(dir)
+	if err != nil {
+		return []worktree.FileChange{}
+	}
+	return files
 }
 
 // readFork returns the roadmap where head forked from the base, or why it cannot be read.
@@ -232,14 +258,19 @@ func readFork(rp repo, head string) (roadmap.Roadmap, string) {
 
 // model returns the JSON model of the base merged with the worktrees exclude does not name. Callers hold s.mu.
 func (s *Server) model(exclude map[string]bool) []byte {
-	var branches []roadmap.Branch
 	infos := []roadmap.WorktreeInfo{}
+	for _, e := range s.all {
+		files, more := e.files, 0
+		if len(files) > roadmap.MaxFiles {
+			files, more = files[:roadmap.MaxFiles], len(files)-roadmap.MaxFiles
+		}
+		infos = append(infos, roadmap.WorktreeInfo{Label: e.label, Base: e.base, Roadmap: e.roadmap, Included: e.roadmap && !exclude[e.label], Files: files, More: more})
+	}
+	var branches []roadmap.Branch
 	var notices []string
 	for _, t := range s.trees {
-		included := !exclude[t.label]
-		infos = append(infos, roadmap.WorktreeInfo{Label: t.label, Included: included})
 		switch {
-		case !included:
+		case exclude[t.label]:
 			continue
 		case t.forkErr != "":
 			notices = append(notices, t.label+" left out: "+t.forkErr)
