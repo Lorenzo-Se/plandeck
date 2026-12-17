@@ -5,6 +5,7 @@ import { useMemo } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { GraphNode, nodeHeight, nodeWidth, type TaskNode } from "./GraphNode"
+import { isWorking } from "./Sessions"
 import { StateDot } from "./Inline"
 import { highlighter, stateInfo, stateMap, states, type Model, type Position } from "./model"
 import { TaskCard } from "./TaskCard"
@@ -113,6 +114,8 @@ export function Graph({ model, selected, onSelect, onClear, showDone, showList, 
     const out: Edge<EdgeData>[] = []
     const ownEdges = view && new Set(view.edges)
     const viewImplied = view && new Set(showDone ? view.implied : view.impliedOpen)
+    const now = Date.now()
+    const working = new Set(model.tasks.filter((t) => t.sessions.some((s) => isWorking(s, now))).map((t) => t.id)) // their needs edges move
     for (const [i, e] of model.edges.entries()) {
       const from = rects.get(e.from)
       const to = rects.get(e.to)
@@ -129,6 +132,7 @@ export function Graph({ model, selected, onSelect, onClear, showDone, showList, 
         type: "task",
         data: { path },
         selectable: false,
+        animated: e.kind === "needs" && working.has(e.to),
         zIndex: e.critical ? 1 : 0,
         style: {
           stroke: e.critical ? "var(--color-orange-400)" : "var(--muted-foreground)",

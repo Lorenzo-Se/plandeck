@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils"
 import { StateDot } from "./Inline"
 import { GitBranch } from "lucide-react"
 import { originText, type Highlight, type TaskView } from "./model"
-import { SessionCount } from "./Sessions"
+import { SessionCount, WorkingBorder } from "./Sessions"
 
 // foreign: the group of a task shown only as a prerequisite of the chosen group
 export type TaskNode = Node<{ task: TaskView; highlight: Highlight; foreign?: string }, "task">
@@ -17,7 +17,7 @@ export function GraphNode({ data: { task, highlight, foreign } }: NodeProps<Task
     <div
       style={{ width: nodeWidth, height: nodeHeight }}
       className={cn(
-        "bg-card text-card-foreground flex cursor-pointer flex-col gap-0.5 rounded-lg border px-2.5 py-2 text-xs shadow-xs",
+        "bg-card text-card-foreground relative flex cursor-pointer flex-col gap-0.5 rounded-lg border px-2.5 py-2 text-xs shadow-xs",
         "transition-[opacity,box-shadow,scale] duration-150 ease-out active:scale-[0.98] [@media(hover:hover)]:hover:shadow-md",
         task.critical && "border-orange-400/80 dark:border-orange-500/80",
         done && "bg-muted/50 text-muted-foreground shadow-none",
@@ -27,6 +27,7 @@ export function GraphNode({ data: { task, highlight, foreign } }: NodeProps<Task
       )}
     >
       <Handle type="target" position={Position.Left} isConnectable={false} className="!invisible" />
+      {!foreign && task.sessions.length > 0 && <WorkingBorder sessions={task.sessions} width={nodeWidth} height={nodeHeight} />}
       <div className="flex items-center gap-1.5">
         <StateDot state={task.state} />
         <span className="font-mono font-semibold">{task.id}</span>

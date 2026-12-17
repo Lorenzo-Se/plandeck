@@ -30,6 +30,7 @@ export type Session = {
   lastActivity: string // RFC 3339
   tool: string // name of the tool that runs right now, "" when none
   subagents: number
+  working: boolean // the agent works rather than waits for the person
 }
 
 // withoutSessions returns model with every session list empty, for the view with sessions switched off.
