@@ -1,9 +1,8 @@
-import { PanelLeft } from "lucide-react"
-import { useEffect, useState } from "react"
+import { Bot, CircleCheck, Columns3, Layers, Network, PanelLeft } from "lucide-react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Board } from "./Board"
 import { Branches } from "./Branches"
@@ -48,16 +47,25 @@ export default function App() {
       <Problems problems={model.problems} />
       <Notices notices={model.notices} />
       <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-3">
-        <div className="flex items-center gap-3">
-          <TabsList>
-            <TabsTrigger value="graph">Graph</TabsTrigger>
-            <TabsTrigger value="board">Board</TabsTrigger>
+        {/* left: what the view shows (view, group, branches); right: how it shows it. The right side is aligned to
+            the end, so the graph-only options appear and go without moving anything else. */}
+        <div className="flex flex-wrap items-center gap-2">
+          <TabsList className="h-8!">
+            <TabsTrigger value="graph" className="px-2.5">
+              <Network />
+              Graph
+            </TabsTrigger>
+            <TabsTrigger value="board" className="px-2.5">
+              <Columns3 />
+              Board
+            </TabsTrigger>
           </TabsList>
           <Select value={group ?? allGroups} onValueChange={(v) => setStoredGroup(v === allGroups ? "" : v)}>
-            <SelectTrigger size="sm" aria-label="Group" className="max-w-72">
+            <SelectTrigger size="sm" aria-label="Group" className="max-w-72 px-2.5">
+              <Layers />
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent position="popper" align="start">
               <SelectItem value={allGroups}>All groups</SelectItem>
               {model.groups.map((g) => (
                 <SelectItem key={g.name} value={g.name}>
@@ -70,28 +78,28 @@ export default function App() {
             worktrees={model.worktrees.map((w) => ({ ...w, included: w.roadmap && !excluded.includes(w.label) }))} // checked at once, before the new stream answers
             onToggle={(label, include) => setExcluded(include ? excluded.filter((l) => l !== label) : [...excluded, label])}
           />
-          <label className="flex items-center gap-2 text-sm">
-            <Switch checked={showSessions} onCheckedChange={setShowSessions} />
-            Sessions
-          </label>
-          {tab === "graph" && (
-            <>
-              <Button variant="outline" size="sm" aria-pressed={showList} onClick={() => setShowList(!showList)} className="aria-pressed:bg-accent">
-                <PanelLeft />
-                List
-              </Button>
-              <label className="flex items-center gap-2 text-sm">
-                <Switch checked={showDone} onCheckedChange={setShowDone} />
-                Show done
-              </label>
-            </>
-          )}
-          {!connected && (
-            <Badge variant="outline" className="text-muted-foreground ml-auto">
-              <span aria-hidden className="bg-destructive size-1.5 rounded-full" />
-              No connection to plandeck serve
-            </Badge>
-          )}
+          <div className="ml-auto flex items-center gap-1">
+            {!connected && (
+              <Badge variant="outline" className="text-muted-foreground mr-2">
+                <span aria-hidden className="bg-destructive size-1.5 rounded-full" />
+                No connection to plandeck serve
+              </Badge>
+            )}
+            {tab === "graph" && (
+              <>
+                <ViewToggle pressed={showList} onChange={setShowList} icon={<PanelLeft />} title="Show the tasks as a list beside the graph">
+                  List
+                </ViewToggle>
+                <ViewToggle pressed={showDone} onChange={setShowDone} icon={<CircleCheck />} title="Show done tasks in the graph">
+                  Done
+                </ViewToggle>
+                <span aria-hidden className="bg-border mx-1 h-4 w-px" />
+              </>
+            )}
+            <ViewToggle pressed={showSessions} onChange={setShowSessions} icon={<Bot />} title="Show live agent sessions on tasks and branches">
+              Sessions
+            </ViewToggle>
+          </div>
         </div>
         <TabsContent value="graph" className="min-h-0">
           <Graph
@@ -110,5 +118,22 @@ export default function App() {
       </Tabs>
       {selected && <TaskDetail model={model} id={selected} onClose={() => setSelected(null)} />}
     </div>
+  )
+}
+
+// ViewToggle is an on/off display option of the bar: muted while off, filled while on, so its state reads without motion.
+function ViewToggle({ pressed, onChange, icon, title, children }: { pressed: boolean; onChange: (v: boolean) => void; icon: ReactNode; title: string; children: ReactNode }) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-pressed={pressed}
+      title={title}
+      onClick={() => onChange(!pressed)}
+      className="text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground dark:aria-pressed:bg-accent px-2.5"
+    >
+      {icon}
+      {children}
+    </Button>
   )
 }

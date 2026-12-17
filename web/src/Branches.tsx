@@ -27,11 +27,14 @@ export function Branches({ worktrees, onToggle }: { worktrees: WorktreeInfo[]; o
               {included}/{withRoadmap.length}
             </span>
           )}
-          <SessionCount sessions={sessions} />
+          <SessionCount sessions={sessions} className="ml-1" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="max-h-[70vh] w-80 overflow-y-auto p-2">
-        <p className="text-muted-foreground px-2 pt-1 pb-2 text-xs">Sessions and changed files per worktree. Check one to include its roadmap.</p>
+        <div className="px-2 pt-1 pb-2">
+          <p className="text-sm font-medium">Worktrees</p>
+          <p className="text-muted-foreground text-xs">Sessions and changed files per worktree. Check one to include its roadmap.</p>
+        </div>
         {worktrees.map((w) => (
           <Row key={w.label} worktree={w} onToggle={onToggle} />
         ))}
@@ -43,7 +46,7 @@ export function Branches({ worktrees, onToggle }: { worktrees: WorktreeInfo[]; o
 function Row({ worktree: w, onToggle }: { worktree: WorktreeInfo; onToggle: (label: string, include: boolean) => void }) {
   const rest = w.files.length - shown + w.more
   return (
-    <div className="rounded-md px-2 py-1.5">
+    <div className={w.roadmap ? "hover:bg-accent/60 rounded-md px-2 py-1.5 transition-colors duration-150" : "rounded-md px-2 py-1.5"}>
       <label className={w.roadmap ? "flex cursor-pointer items-center gap-2 text-sm" : "flex items-center gap-2 text-sm"}>
         {w.roadmap ? (
           <Checkbox checked={w.included} onCheckedChange={(v) => onToggle(w.label, v === true)} />
