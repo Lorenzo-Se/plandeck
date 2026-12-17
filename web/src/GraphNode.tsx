@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils"
 import { StateDot } from "./Inline"
 import { GitBranch } from "lucide-react"
 import { originText, type Highlight, type TaskView } from "./model"
+import { SessionCount } from "./Sessions"
 
 // foreign: the group of a task shown only as a prerequisite of the chosen group
 export type TaskNode = Node<{ task: TaskView; highlight: Highlight; foreign?: string }, "task">
@@ -35,6 +36,9 @@ export function GraphNode({ data: { task, highlight, foreign } }: NodeProps<Task
             <GitBranch className="size-3 shrink-0" />
             <span className="truncate">{task.origins[0].branch}</span>
           </span>
+        )}
+        {!foreign && task.sessions.length > 0 && (
+          <SessionCount sessions={task.sessions} className="ml-auto" />
         )}
       </div>
       <div className={cn("line-clamp-2 leading-snug", !done && !foreign && "text-foreground")} title={task.title}>

@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Inline, StateDot } from "./Inline"
 import { originText, stateInfo, stateMap, type Model } from "./model"
+import { SessionList } from "./Sessions"
 import { Deps } from "./TaskCard"
 
 export function TaskDetail({ model, id, onClose }: { model: Model; id: string; onClose: () => void }) {
@@ -26,7 +27,7 @@ export function TaskDetail({ model, id, onClose }: { model: Model; id: string; o
           </Button>
         </CardAction>
       </CardHeader>
-      {(task.note || plan || task.needs.length > 0 || task.after.length > 0 || task.origins.length > 0) && (
+      {(task.note || plan || task.needs.length > 0 || task.after.length > 0 || task.origins.length > 0 || task.sessions.length > 0) && (
         <CardContent className="flex flex-col gap-2.5 px-4 text-sm">
           {task.note && (
             <p className="leading-relaxed">
@@ -48,6 +49,7 @@ export function TaskDetail({ model, id, onClose }: { model: Model; id: string; o
               </span>
             </p>
           ))}
+          <SessionList sessions={task.sessions} showWorktree />
           {plan && (
             <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
               <FileText className="size-3.5 shrink-0" />

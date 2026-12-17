@@ -4,6 +4,7 @@ import { Card } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { Inline, StateDot } from "./Inline"
 import { originText, type Highlight, type State, type TaskView } from "./model"
+import { SessionList } from "./Sessions"
 
 type Props = {
   task: TaskView
@@ -45,6 +46,7 @@ export function TaskCard({ task, states, highlight, onSelect }: Props) {
             <span className="truncate">{originText(o)}</span>
           </div>
         ))}
+        <SessionList sessions={task.sessions} />
         {task.state === "waiting" && (
           <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-1 text-xs">
             {needs.length > 0 && <Deps label="waits for" ids={needs} states={states} />}

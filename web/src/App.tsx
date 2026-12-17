@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Board } from "./Board"
 import { Branches } from "./Branches"
 import { Graph } from "./Graph"
+import { withoutSessions } from "./model"
 import { Notices, Problems } from "./Problems"
 import { TaskDetail } from "./TaskDetail"
 import { useModel } from "./useModel"
@@ -17,12 +18,13 @@ const allGroups = "*" // select value for all groups; radix Select has no empty 
 
 export default function App() {
   const [excluded, setExcluded] = useStoredList("plandeck.excluded")
-  const { model, connected } = useModel(excluded)
+  const { model: data, connected } = useModel(excluded)
   const [tab, setTab] = useState("graph")
   const [selected, setSelected] = useState<string | null>(null)
   const [showDone, setShowDone] = useStoredToggle("plandeck.showDone", false)
   const [showList, setShowList] = useStoredToggle("plandeck.showList", false)
   const [storedGroup, setStoredGroup] = useStoredString("plandeck.group", "")
+  const [showSessions, setShowSessions] = useStoredToggle("plandeck.showSessions", true)
   const toggle = (id: string) => setSelected((cur) => (cur === id ? null : id))
 
   useEffect(() => {
@@ -31,13 +33,14 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey)
   }, [])
 
-  if (!model) {
+  if (!data) {
     return (
       <p className="text-muted-foreground grid h-screen place-items-center text-sm">
         {connected ? "Connecting to plandeck …" : "plandeck serve is not running."}
       </p>
     )
   }
+  const model = showSessions ? data : withoutSessions(data)
   // a stored group that the file no longer has falls back to all groups
   const group = model.groups.some((g) => g.name === storedGroup) ? storedGroup : null
   return (
@@ -67,6 +70,10 @@ export default function App() {
             worktrees={model.worktrees.map((w) => ({ ...w, included: w.roadmap && !excluded.includes(w.label) }))} // checked at once, before the new stream answers
             onToggle={(label, include) => setExcluded(include ? excluded.filter((l) => l !== label) : [...excluded, label])}
           />
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={showSessions} onCheckedChange={setShowSessions} />
+            Sessions
+          </label>
           {tab === "graph" && (
             <>
               <Button variant="outline" size="sm" aria-pressed={showList} onClick={() => setShowList(!showList)} className="aria-pressed:bg-accent">

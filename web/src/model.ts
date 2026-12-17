@@ -20,6 +20,25 @@ export type WorktreeInfo = {
   included: boolean
   files: FileChange[] // at most 100
   more: number // changed files beyond files
+  sessions: Session[] // live sessions working in it, newest activity first
+}
+
+// Session is a live Claude Code session: where it works and what it does, never its prompts, commands or paths.
+export type Session = {
+  id: string
+  worktree: string // label of the worktree it works in
+  lastActivity: string // RFC 3339
+  tool: string // name of the tool that runs right now, "" when none
+  subagents: number
+}
+
+// withoutSessions returns model with every session list empty, for the view with sessions switched off.
+export function withoutSessions(model: Model): Model {
+  return {
+    ...model,
+    worktrees: model.worktrees.map((w) => ({ ...w, sessions: [] })),
+    tasks: model.tasks.map((t) => ({ ...t, sessions: [] })),
+  }
 }
 
 export type FileChange = {
@@ -67,6 +86,7 @@ export type TaskView = {
   all: Position
   critical: boolean
   origins: Origin[] // branches that changed the task
+  sessions: Session[] // live sessions in the worktrees it runs in, newest activity first
 }
 
 export type Position = { column: number; row: number }

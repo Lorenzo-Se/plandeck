@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import type { FileChange, WorktreeInfo } from "./model"
+import { SessionCount, SessionList } from "./Sessions"
 
 const shown = 5 // files listed per worktree
 
@@ -14,6 +15,7 @@ export function Branches({ worktrees, onToggle }: { worktrees: WorktreeInfo[]; o
   if (worktrees.length === 0) return null
   const withRoadmap = worktrees.filter((w) => w.roadmap)
   const included = withRoadmap.filter((w) => w.included).length
+  const sessions = worktrees.flatMap((w) => w.sessions)
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -25,10 +27,11 @@ export function Branches({ worktrees, onToggle }: { worktrees: WorktreeInfo[]; o
               {included}/{withRoadmap.length}
             </span>
           )}
+          <SessionCount sessions={sessions} />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="max-h-[70vh] w-80 overflow-y-auto p-2">
-        <p className="text-muted-foreground px-2 pt-1 pb-2 text-xs">Changed files per worktree. Check one to include its roadmap.</p>
+        <p className="text-muted-foreground px-2 pt-1 pb-2 text-xs">Sessions and changed files per worktree. Check one to include its roadmap.</p>
         {worktrees.map((w) => (
           <Row key={w.label} worktree={w} onToggle={onToggle} />
         ))}
@@ -53,6 +56,11 @@ function Row({ worktree: w, onToggle }: { worktree: WorktreeInfo; onToggle: (lab
         {w.base && <span className="text-muted-foreground text-xs">(this)</span>}
         <span className="text-muted-foreground ml-auto shrink-0 text-xs tabular-nums">{summary(w)}</span>
       </label>
+      {w.sessions.length > 0 && (
+        <div className="mt-1 ml-6">
+          <SessionList sessions={w.sessions} />
+        </div>
+      )}
       {w.files.length > 0 && (
         <ul className="text-muted-foreground mt-1 ml-6 flex flex-col gap-0.5 font-mono text-xs">
           {w.files.slice(0, shown).map((f) => (
