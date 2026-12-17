@@ -26,13 +26,10 @@ export function isWorking(s: Session): boolean {
   return s.working
 }
 
-// anyWorking tells whether one of sessions works; a task or card is tinted then, so it shows from afar.
+// anyWorking tells whether one of sessions works.
 export function anyWorking(sessions: Session[]): boolean {
   return sessions.some(isWorking)
 }
-
-// working is the tint of a task node or card one of whose sessions works.
-export const workingTint = "bg-blue-100/80 dark:bg-blue-950/50"
 
 // count words how many sessions there are and how many of them work: "2 sessions, 1 working".
 function count(sessions: Session[]): string {

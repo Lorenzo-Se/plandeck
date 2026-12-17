@@ -105,3 +105,5 @@ Second revision: blue instead of violet (sessions only sit on running tasks, who
 "running, and someone works on it right now"), a slightly larger ring with a 2 px stroke, and, while a session works,
 a light blue tint on the graph node and the board card, still, so it shows from afar. The border stays as it is, so
 the orange critical path keeps its meaning.
+
+Third revision: no tint after all (the person's call); blue ring and 2 px stroke stay.

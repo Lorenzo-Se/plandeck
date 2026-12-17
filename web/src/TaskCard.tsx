@@ -4,7 +4,7 @@ import { Card } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { Inline, StateDot } from "./Inline"
 import { originText, type Highlight, type State, type TaskView } from "./model"
-import { anyWorking, SessionList, workingTint } from "./Sessions"
+import { SessionList } from "./Sessions"
 
 type Props = {
   task: TaskView
@@ -19,8 +19,7 @@ export function TaskCard({ task, states, highlight, onSelect }: Props) {
   return (
     <Card
       className={cn(
-        "gap-0 rounded-lg py-0 transition-[opacity,scale,box-shadow,background-color] duration-150 ease-out has-[button:active]:scale-[0.98]",
-        anyWorking(task.sessions) && workingTint,
+        "gap-0 rounded-lg py-0 transition-[opacity,scale,box-shadow] duration-150 ease-out has-[button:active]:scale-[0.98]",
         highlight === "selected" && "ring-primary ring-2",
         highlight === "faded" && "opacity-40",
       )}
