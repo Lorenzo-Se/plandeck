@@ -49,3 +49,25 @@ func TestNotices(t *testing.T) {
 		}
 	}
 }
+
+// A task that a branch adds as running belongs to that branch: Merge marks it New, without a status.
+func TestNoticesTaskNewInBranch(t *testing.T) {
+	parse := func(src string) roadmap.Roadmap {
+		r, problems := roadmap.Parse([]byte(src), "roadmap.toml")
+		if len(problems) > 0 {
+			t.Fatal(problems)
+		}
+		return r
+	}
+	const base = "[[group]]\nname = \"G\"\n\n[[group.task]]\nid = \"a\"\ntitle = \"A\"\nstatus = \"open\"\n"
+	tree := base + "\n[[group.task]]\nid = \"b\"\ntitle = \"B\"\nstatus = \"running\"\n"
+	m := roadmap.Merge("main", parse(base), []roadmap.Branch{{Label: "feature", Fork: parse(base), Tree: parse(tree)}}).Model()
+	wts := []Worktree{{Label: "main", Base: true, Kind: Pool}, {Label: "feature", Kind: Own, Sessions: 1}}
+	if got := Notices(m.Tasks, wts); got != nil {
+		t.Fatalf("with a session in feature: %q", got)
+	}
+	wts[1].Sessions = 0
+	if got, want := Notices(m.Tasks, wts), []string{"b is running in feature, but no Claude Code session is active there"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

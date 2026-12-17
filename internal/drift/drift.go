@@ -26,8 +26,8 @@ type Worktree struct {
 }
 
 // Notices returns the drift notices for tasks (file order) and worktrees (base first), nil when none; without
-// worktrees (outside git) nothing is checked. A running task belongs to every branch that set it running, else
-// to the base; the base's tasks are covered by a session anywhere in the pool.
+// worktrees (outside git) nothing is checked. A running task belongs to every branch that set it running (or,
+// failing that, added it), else to the base; the base's tasks are covered by a session anywhere in the pool.
 func Notices(tasks []roadmap.TaskView, worktrees []Worktree) []string {
 	if len(worktrees) == 0 {
 		return nil
@@ -38,14 +38,11 @@ func Notices(tasks []roadmap.TaskView, worktrees []Worktree) []string {
 		if t.State != roadmap.StateRunning {
 			continue
 		}
-		claimed := false
-		for _, o := range t.Origins {
-			if o.Status == roadmap.Running {
-				branchTasks[o.Branch] = append(branchTasks[o.Branch], t.ID)
-				claimed = true
-			}
+		owners := runningIn(t.Origins)
+		for _, b := range owners {
+			branchTasks[b] = append(branchTasks[b], t.ID)
 		}
-		if !claimed {
+		if len(owners) == 0 {
 			baseTasks = append(baseTasks, t.ID)
 		}
 	}
@@ -75,6 +72,24 @@ func Notices(tasks []roadmap.TaskView, worktrees []Worktree) []string {
 		}
 	}
 	return notices
+}
+
+// runningIn returns the branches a running task runs in: those that set its status, else the branch that added
+// it (Merge marks a new task New, without a status); none when it runs in the base.
+func runningIn(origins []roadmap.Origin) []string {
+	var set, added []string
+	for _, o := range origins {
+		switch {
+		case o.Status == roadmap.Running:
+			set = append(set, o.Branch)
+		case o.New:
+			added = append(added, o.Branch)
+		}
+	}
+	if len(set) > 0 {
+		return set
+	}
+	return added
 }
 
 // runningText words "a is running in label" or "a, b are running in label".
