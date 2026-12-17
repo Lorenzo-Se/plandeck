@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Lorenzo-Se/plandeck/internal/drift"
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
 	"github.com/Lorenzo-Se/plandeck/internal/session"
 	"github.com/Lorenzo-Se/plandeck/internal/worktree"
@@ -31,14 +32,16 @@ type Server struct {
 
 	mu       sync.Mutex
 	stamp    stamp
-	retry    bool            // the last load had problems, so load again on the next poll
-	base     roadmap.Roadmap // last valid roadmap of the base file
-	problems []string        // problems of the base file, empty when it is valid
-	repo     repo            // the git repository of the base; zero outside git
-	trees    []*tree         // the other worktrees that have the roadmap, in git's order
-	all      []entry         // every worktree, base first, with its changed files
-	reader   *session.Reader // reads the live sessions; nil without a projects folder location
-	sessions []session.Session
+	retry    bool              // the last load had problems, so load again on the next poll
+	base     roadmap.Roadmap   // last valid roadmap of the base file
+	problems []string          // problems of the base file, empty when it is valid
+	repo     repo              // the git repository of the base; zero outside git
+	trees    []*tree           // the other worktrees that have the roadmap, in git's order
+	all      []entry           // every worktree, base first, with its changed files
+	logs     string            // folder of the Claude Code session logs; "" when unknown
+	reader   *session.Reader   // reads logs; nil when logs is ""
+	sessions []session.Session // the live sessions in the worktrees of all
+	active   map[string]int    // worktree root → live sessions in it; nil when logs is missing: no drift check
 	polls    int
 	subs     map[chan []byte]*sub
 }
@@ -89,7 +92,7 @@ const listEvery = 4
 func New(path, display string) *Server {
 	s := &Server{path: path, display: display, problems: []string{}, subs: map[chan []byte]*sub{}}
 	if dir, err := session.ProjectsDir(); err == nil {
-		s.reader = session.NewReader(dir)
+		s.logs, s.reader = dir, session.NewReader(dir)
 	}
 	s.poll(true)
 	return s
@@ -145,12 +148,12 @@ func (s *Server) poll(list bool) {
 	}
 	if list {
 		rp, trees, all := s.listTrees(refresh)
-		sessions := s.sessions
+		sessions, active := s.sessions, s.active
 		if refresh {
-			sessions = s.readSessions(all)
+			sessions, active = s.readSessions(all)
 		}
 		s.mu.Lock()
-		s.repo, s.trees, s.all, s.sessions = rp, trees, all, sessions
+		s.repo, s.trees, s.all, s.sessions, s.active = rp, trees, all, sessions, active
 		s.mu.Unlock()
 	}
 	for _, t := range s.trees {
@@ -248,16 +251,29 @@ func (s *Server) listTrees(refresh bool) (repo, []*tree, []entry) {
 	return rp, trees, all
 }
 
-// readSessions returns the live sessions working in the worktrees of all; none outside git or without a reader.
-func (s *Server) readSessions(all []entry) []session.Session {
-	if s.reader == nil || len(all) == 0 {
-		return nil
+// readSessions returns the live Claude Code sessions in the worktrees of all and their count per worktree root;
+// none and a nil count when the log folder is unknown or missing (Claude Code not used here), so drift is not
+// checked. Only poll calls it: the Reader is not safe for concurrent use.
+func (s *Server) readSessions(all []entry) ([]session.Session, map[string]int) {
+	if s.reader == nil {
+		return nil, nil
+	}
+	if info, err := os.Stat(s.logs); err != nil || !info.IsDir() {
+		return nil, nil
+	}
+	active := map[string]int{}
+	if len(all) == 0 {
+		return nil, active
 	}
 	roots := make([]string, len(all))
 	for i, e := range all {
 		roots[i] = e.path
 	}
-	return s.reader.Read(roots, time.Now())
+	sessions := s.reader.Read(roots, time.Now())
+	for _, ses := range sessions {
+		active[ses.Root]++
+	}
+	return sessions, active
 }
 
 // sessionsByLabel returns the live sessions per worktree label, newest activity first, their times in UTC with
@@ -321,6 +337,7 @@ func (s *Server) model(exclude map[string]bool) []byte {
 	}
 	var branches []roadmap.Branch
 	var notices []string
+	inView := map[string]bool{}
 	for _, t := range s.trees {
 		switch {
 		case exclude[t.label]:
@@ -335,12 +352,16 @@ func (s *Server) model(exclude map[string]bool) []byte {
 			notices = append(notices, t.label+": "+t.problem+" (showing its last valid state)")
 		}
 		branches = append(branches, roadmap.Branch{Label: t.label, Fork: t.fork, Tree: t.last})
+		inView[t.label] = true
 	}
 	m := roadmap.Merge(s.repo.label, s.base, branches).Model()
 	link(m.Tasks, s.base, s.repo.label, branches, sessions)
 	m.Problems = s.problems
 	m.Worktrees = infos
 	m.Notices = append(m.Notices, notices...)
+	if s.active != nil {
+		m.Notices = append(m.Notices, drift.Notices(m.Tasks, s.driftWorktrees(inView))...)
+	}
 	data, err := json.Marshal(m)
 	if err != nil {
 		panic(err) // the model holds only strings, ints and bools
@@ -354,6 +375,24 @@ func orEmpty(sessions []roadmap.Session) []roadmap.Session {
 		return []roadmap.Session{}
 	}
 	return sessions
+}
+
+// driftWorktrees describes every worktree for the drift check: the base and worktrees without their own roadmap
+// share the base's tasks, a worktree whose roadmap is in the view (inView) is checked on its own, any other is
+// not checked. Callers hold s.mu.
+func (s *Server) driftWorktrees(inView map[string]bool) []drift.Worktree {
+	wts := make([]drift.Worktree, 0, len(s.all))
+	for _, e := range s.all {
+		kind := drift.Ignored
+		switch {
+		case e.base || !e.roadmap:
+			kind = drift.Pool
+		case inView[e.label]:
+			kind = drift.Own
+		}
+		wts = append(wts, drift.Worktree{Label: e.label, Base: e.base, Kind: kind, Sessions: s.active[e.path]})
+	}
+	return wts
 }
 
 func (s *Server) Handler() http.Handler {
