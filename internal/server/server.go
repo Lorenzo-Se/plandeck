@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
+	"github.com/Lorenzo-Se/plandeck/internal/session"
 	"github.com/Lorenzo-Se/plandeck/internal/worktree"
 	"github.com/Lorenzo-Se/plandeck/web"
 )
@@ -36,6 +37,8 @@ type Server struct {
 	repo     repo            // the git repository of the base; zero outside git
 	trees    []*tree         // the other worktrees that have the roadmap, in git's order
 	all      []entry         // every worktree, base first, with its changed files
+	reader   *session.Reader // reads the live sessions; nil without a projects folder location
+	sessions []session.Session
 	polls    int
 	subs     map[chan []byte]*sub
 }
@@ -85,6 +88,9 @@ const listEvery = 4
 
 func New(path, display string) *Server {
 	s := &Server{path: path, display: display, problems: []string{}, subs: map[chan []byte]*sub{}}
+	if dir, err := session.ProjectsDir(); err == nil {
+		s.reader = session.NewReader(dir)
+	}
 	s.poll(true)
 	return s
 }
@@ -139,8 +145,12 @@ func (s *Server) poll(list bool) {
 	}
 	if list {
 		rp, trees, all := s.listTrees(refresh)
+		sessions := s.sessions
+		if refresh {
+			sessions = s.readSessions(all)
+		}
 		s.mu.Lock()
-		s.repo, s.trees, s.all = rp, trees, all
+		s.repo, s.trees, s.all, s.sessions = rp, trees, all, sessions
 		s.mu.Unlock()
 	}
 	for _, t := range s.trees {
@@ -238,6 +248,35 @@ func (s *Server) listTrees(refresh bool) (repo, []*tree, []entry) {
 	return rp, trees, all
 }
 
+// readSessions returns the live sessions working in the worktrees of all; none outside git or without a reader.
+func (s *Server) readSessions(all []entry) []session.Session {
+	if s.reader == nil || len(all) == 0 {
+		return nil
+	}
+	roots := make([]string, len(all))
+	for i, e := range all {
+		roots[i] = e.path
+	}
+	return s.reader.Read(roots, time.Now())
+}
+
+// sessionsByLabel returns the live sessions per worktree label, newest activity first. Callers hold s.mu.
+func (s *Server) sessionsByLabel() map[string][]roadmap.Session {
+	label := map[string]string{}
+	for _, e := range s.all {
+		label[e.path] = e.label
+	}
+	by := map[string][]roadmap.Session{}
+	for _, se := range s.sessions {
+		l, ok := label[se.Root]
+		if !ok {
+			continue
+		}
+		by[l] = append(by[l], roadmap.Session{ID: se.ID, Worktree: l, LastActivity: se.LastActivity, Tool: se.Tool, Subagents: se.Subagents})
+	}
+	return by
+}
+
 // changes returns the changed files of the worktree at dir; none when git fails, for example because the
 // worktree was just removed (the next list drops it).
 func changes(dir string) []worktree.FileChange {
@@ -271,12 +310,13 @@ func readFork(rp repo, head string) (roadmap.Roadmap, string) {
 // model returns the JSON model of the base merged with the worktrees exclude does not name. Callers hold s.mu.
 func (s *Server) model(exclude map[string]bool) []byte {
 	infos := []roadmap.WorktreeInfo{}
+	sessions := s.sessionsByLabel()
 	for _, e := range s.all {
 		files, more := e.files, 0
 		if len(files) > roadmap.MaxFiles {
 			files, more = files[:roadmap.MaxFiles], len(files)-roadmap.MaxFiles
 		}
-		infos = append(infos, roadmap.WorktreeInfo{Label: e.label, Base: e.base, Roadmap: e.roadmap, Included: e.roadmap && !exclude[e.label], Files: files, More: more})
+		infos = append(infos, roadmap.WorktreeInfo{Label: e.label, Base: e.base, Roadmap: e.roadmap, Included: e.roadmap && !exclude[e.label], Files: files, More: more, Sessions: orEmpty(sessions[e.label])})
 	}
 	var branches []roadmap.Branch
 	var notices []string
@@ -304,6 +344,14 @@ func (s *Server) model(exclude map[string]bool) []byte {
 		panic(err) // the model holds only strings, ints and bools
 	}
 	return data
+}
+
+// orEmpty returns sessions, or an empty list for nil, so the JSON holds [] rather than null.
+func orEmpty(sessions []roadmap.Session) []roadmap.Session {
+	if sessions == nil {
+		return []roadmap.Session{}
+	}
+	return sessions
 }
 
 func (s *Server) Handler() http.Handler {

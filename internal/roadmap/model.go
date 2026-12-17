@@ -2,6 +2,7 @@ package roadmap
 
 import (
 	"slices"
+	"time"
 
 	"github.com/Lorenzo-Se/plandeck/internal/worktree"
 )
@@ -35,6 +36,16 @@ type WorktreeInfo struct {
 	Included bool                  `json:"included"` // Roadmap and not excluded
 	Files    []worktree.FileChange `json:"files"`    // at most MaxFiles, never nil
 	More     int                   `json:"more"`     // changed files beyond Files
+	Sessions []Session             `json:"sessions"` // live sessions working in it, newest activity first, never nil
+}
+
+// Session is a live Claude Code session: where it works and what it does, never its prompts, commands or paths.
+type Session struct {
+	ID           string    `json:"id"`
+	Worktree     string    `json:"worktree"` // label of the worktree it works in
+	LastActivity time.Time `json:"lastActivity"`
+	Tool         string    `json:"tool"` // name of the tool that runs right now, "" when none
+	Subagents    int       `json:"subagents"`
 }
 
 // MaxFiles is the most changed files a WorktreeInfo lists.
@@ -61,7 +72,8 @@ type TaskView struct {
 	Open         *Position `json:"open"`         // position in the graph without done tasks; nil for done tasks
 	All          Position  `json:"all"`          // position in the graph with all tasks
 	Critical     bool      `json:"critical"`
-	Origins      []Origin  `json:"origins"` // branches that changed the task
+	Origins      []Origin  `json:"origins"`  // branches that changed the task
+	Sessions     []Session `json:"sessions"` // live sessions in the worktrees it runs in, newest activity first
 }
 
 type Position struct {
@@ -146,6 +158,7 @@ func Build(r Roadmap) Model {
 			All:          all[t.ID],
 			Critical:     critNodes[t.ID],
 			Origins:      []Origin{},
+			Sessions:     []Session{},
 		}
 		if p, ok := open[t.ID]; ok {
 			v.Open = &p

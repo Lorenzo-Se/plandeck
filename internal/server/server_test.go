@@ -529,3 +529,79 @@ func TestChangesOnlyOnRegularList(t *testing.T) {
 		t.Fatalf("regular list: %q", got)
 	}
 }
+
+// TestMain points CLAUDE_CONFIG_DIR at an empty folder, so no test reads the developer's real session logs.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "plandeck-claude")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("CLAUDE_CONFIG_DIR", dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// sessionLog writes the log of session id working in cwd, active now, under configDir; with tool a call to it
+// still runs.
+func sessionLog(t *testing.T, configDir, id, cwd, tool string) {
+	t.Helper()
+	dir := filepath.Join(configDir, "projects", "x")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ts := time.Now().UTC().Format(time.RFC3339)
+	log := fmt.Sprintf(`{"type":"user","cwd":%q,"timestamp":%q,"message":{"content":"x"}}`+"\n", cwd, ts)
+	if tool != "" {
+		log += fmt.Sprintf(`{"type":"assistant","cwd":%q,"timestamp":%q,"message":{"content":[{"type":"tool_use","id":"t","name":%q}]}}`+"\n", cwd, ts, tool)
+	}
+	if err := os.WriteFile(filepath.Join(dir, id+".jsonl"), []byte(log), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// sessionIDs words sessions as "id@worktree:tool".
+func sessionIDs(sessions []roadmap.Session) []string {
+	l := []string{}
+	for _, s := range sessions {
+		l = append(l, s.ID+"@"+s.Worktree+":"+s.Tool)
+	}
+	return l
+}
+
+func TestEventsSessionsAtWorktree(t *testing.T) {
+	path, add, git := gitRepo(t)
+	base := filepath.Dir(filepath.Dir(path))
+	feature := filepath.Dir(filepath.Dir(add("feature")))
+	nested := filepath.Join(base, ".claude", "worktrees", "nested")
+	git("worktree", "add", "-q", "-b", "nested", nested)
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	sessionLog(t, config, "s1", filepath.Join(base, "docs"), "")
+	sessionLog(t, config, "s2", feature, "Bash")
+	sessionLog(t, config, "s3", nested, "")
+	m := await(t, serve(t, path, ""), func(m roadmap.Model) bool { return len(m.Worktrees) == 3 })
+	got := map[string][]string{}
+	for _, w := range m.Worktrees {
+		got[w.Label] = sessionIDs(w.Sessions)
+	}
+	want := map[string][]string{"main": {"s1@main:"}, "feature": {"s2@feature:Bash"}, "nested": {"s3@nested:"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestEventsNoSessionsWithoutProjects(t *testing.T) {
+	path, _, _ := gitRepo(t)
+	m := serve(t, path, "")()
+	for _, w := range m.Worktrees {
+		if w.Sessions == nil || len(w.Sessions) != 0 {
+			t.Fatalf("worktree %s sessions %#v", w.Label, w.Sessions)
+		}
+	}
+	for _, task := range m.Tasks {
+		if task.Sessions == nil || len(task.Sessions) != 0 {
+			t.Fatalf("task %s sessions %#v", task.ID, task.Sessions)
+		}
+	}
+}
