@@ -25,10 +25,13 @@ type Worktree struct {
 	Sessions int // active Claude Code sessions in it
 }
 
-// Notices returns the drift notices for tasks (file order) and worktrees (base first), nil when none.
-// A running task belongs to every branch that set it running, else to the base; the base's tasks are
-// covered by a session anywhere in the pool.
+// Notices returns the drift notices for tasks (file order) and worktrees (base first), nil when none; without
+// worktrees (outside git) nothing is checked. A running task belongs to every branch that set it running, else
+// to the base; the base's tasks are covered by a session anywhere in the pool.
 func Notices(tasks []roadmap.TaskView, worktrees []Worktree) []string {
+	if len(worktrees) == 0 {
+		return nil
+	}
 	var baseTasks []string
 	branchTasks := map[string][]string{}
 	for _, t := range tasks {

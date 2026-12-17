@@ -20,7 +20,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Lorenzo-Se/plandeck/internal/drift"
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
+	"github.com/Lorenzo-Se/plandeck/internal/session"
 	"github.com/Lorenzo-Se/plandeck/internal/worktree"
 	"github.com/Lorenzo-Se/plandeck/web"
 )
@@ -36,6 +38,8 @@ type Server struct {
 	repo     repo            // the git repository of the base; zero outside git
 	trees    []*tree         // the other worktrees that have the roadmap, in git's order
 	all      []entry         // every worktree, base first, with its changed files
+	sessions *session.Reader // Claude Code session logs; nil when their folder is unknown
+	active   map[string]int  // worktree root → active Claude Code sessions in it
 	polls    int
 	subs     map[chan []byte]*sub
 }
@@ -85,6 +89,9 @@ const listEvery = 4
 
 func New(path, display string) *Server {
 	s := &Server{path: path, display: display, problems: []string{}, subs: map[chan []byte]*sub{}}
+	if dir, err := session.ProjectsDir(); err == nil {
+		s.sessions = session.NewReader(dir)
+	}
 	s.poll(true)
 	return s
 }
@@ -139,8 +146,12 @@ func (s *Server) poll(list bool) {
 	}
 	if list {
 		rp, trees, all := s.listTrees(refresh)
+		active := s.active
+		if refresh {
+			active = s.readSessions(all)
+		}
 		s.mu.Lock()
-		s.repo, s.trees, s.all = rp, trees, all
+		s.repo, s.trees, s.all, s.active = rp, trees, all, active
 		s.mu.Unlock()
 	}
 	for _, t := range s.trees {
@@ -238,6 +249,23 @@ func (s *Server) listTrees(refresh bool) (repo, []*tree, []entry) {
 	return rp, trees, all
 }
 
+// readSessions counts the active Claude Code sessions per worktree root. Only poll calls it: the Reader is not
+// safe for concurrent use.
+func (s *Server) readSessions(all []entry) map[string]int {
+	active := map[string]int{}
+	if s.sessions == nil || len(all) == 0 {
+		return active
+	}
+	roots := make([]string, len(all))
+	for i, e := range all {
+		roots[i] = e.path
+	}
+	for _, ses := range s.sessions.Read(roots, time.Now()) {
+		active[ses.Root]++
+	}
+	return active
+}
+
 // changes returns the changed files of the worktree at dir; none when git fails, for example because the
 // worktree was just removed (the next list drops it).
 func changes(dir string) []worktree.FileChange {
@@ -280,6 +308,7 @@ func (s *Server) model(exclude map[string]bool) []byte {
 	}
 	var branches []roadmap.Branch
 	var notices []string
+	inView := map[string]bool{}
 	for _, t := range s.trees {
 		switch {
 		case exclude[t.label]:
@@ -294,16 +323,36 @@ func (s *Server) model(exclude map[string]bool) []byte {
 			notices = append(notices, t.label+": "+t.problem+" (showing its last valid state)")
 		}
 		branches = append(branches, roadmap.Branch{Label: t.label, Fork: t.fork, Tree: t.last})
+		inView[t.label] = true
 	}
 	m := roadmap.Merge(s.repo.label, s.base, branches).Model()
 	m.Problems = s.problems
 	m.Worktrees = infos
 	m.Notices = append(m.Notices, notices...)
+	m.Notices = append(m.Notices, drift.Notices(m.Tasks, s.driftWorktrees(inView))...)
 	data, err := json.Marshal(m)
 	if err != nil {
 		panic(err) // the model holds only strings, ints and bools
 	}
 	return data
+}
+
+// driftWorktrees describes every worktree for the drift check: the base and worktrees without their own roadmap
+// share the base's tasks, a worktree whose roadmap is in the view (inView) is checked on its own, any other is
+// not checked. Callers hold s.mu.
+func (s *Server) driftWorktrees(inView map[string]bool) []drift.Worktree {
+	wts := make([]drift.Worktree, 0, len(s.all))
+	for _, e := range s.all {
+		kind := drift.Ignored
+		switch {
+		case e.base || !e.roadmap:
+			kind = drift.Pool
+		case inView[e.label]:
+			kind = drift.Own
+		}
+		wts = append(wts, drift.Worktree{Label: e.label, Base: e.base, Kind: kind, Sessions: s.active[e.path]})
+	}
+	return wts
 }
 
 func (s *Server) Handler() http.Handler {

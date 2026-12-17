@@ -316,6 +316,7 @@ func gitRepo(t *testing.T) (path string, add func(branch string) string, git fun
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir()) // no session logs unless a test writes them with active
 	tmp := t.TempDir()
 	base := filepath.Join(tmp, "main")
 	git = func(args ...string) {
@@ -341,6 +342,22 @@ func gitRepo(t *testing.T) (path string, add func(branch string) string, git fun
 		return filepath.Join(dir, "docs", "roadmap.toml")
 	}
 	return path, add, git
+}
+
+// active writes a Claude Code session log, modified now, whose working directory is dir.
+func active(t *testing.T, dir string) {
+	t.Helper()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	logs := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects", "x")
+	if err := os.MkdirAll(logs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := fmt.Sprintf(`{"type":"user","cwd":%q,"timestamp":%q}`+"\n", dir, time.Now().UTC().Format(time.RFC3339))
+	if err := os.WriteFile(filepath.Join(logs, fmt.Sprintf("s%d.jsonl", time.Now().UnixNano())), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // labels returns the labels of the model's worktrees.
@@ -373,7 +390,9 @@ func await(t *testing.T, next func() roadmap.Model, ok func(roadmap.Model) bool)
 
 func TestEventsMergeWorktree(t *testing.T) {
 	path, add, _ := gitRepo(t)
-	write(t, add("feature"), setA("running"))
+	wt := add("feature")
+	write(t, wt, setA("running"))
+	active(t, filepath.Dir(filepath.Dir(wt)))
 	m := await(t, serve(t, path, ""), func(m roadmap.Model) bool { return task(m, "a").Status == roadmap.Running })
 	if got := task(m, "a").Origins; !reflect.DeepEqual(got, []roadmap.Origin{{Branch: "feature", Status: roadmap.Running, Fields: []string{}}}) {
 		t.Fatalf("origins %+v", got)
@@ -413,6 +432,7 @@ func TestEventsWorktreeRemoved(t *testing.T) {
 	path, add, git := gitRepo(t)
 	wt := add("feature")
 	write(t, wt, setA("running"))
+	active(t, filepath.Dir(filepath.Dir(wt)))
 	next := serve(t, path, "")
 	await(t, next, func(m roadmap.Model) bool { return task(m, "a").Status == roadmap.Running })
 	git("worktree", "remove", "--force", filepath.Dir(filepath.Dir(wt)))
@@ -431,6 +451,7 @@ func TestEventsBrokenWorktreeKeepsLastValid(t *testing.T) {
 	path, add, _ := gitRepo(t)
 	wt := add("feature")
 	write(t, wt, setA("running"))
+	active(t, filepath.Dir(filepath.Dir(wt)))
 	next := serve(t, path, "")
 	await(t, next, func(m roadmap.Model) bool { return task(m, "a").Status == roadmap.Running })
 	write(t, wt, "[[group")
@@ -528,4 +549,21 @@ func TestChangesOnlyOnRegularList(t *testing.T) {
 	if got := files(); !reflect.DeepEqual(got, []string{"untracked x.txt"}) {
 		t.Fatalf("regular list: %q", got)
 	}
+}
+
+func TestEventsDrift(t *testing.T) {
+	path, add, _ := gitRepo(t)
+	wt := add("feature")
+	write(t, wt, setA("running"))
+	next := serve(t, path, "")
+	notices := func(want ...string) func(roadmap.Model) bool {
+		return func(m roadmap.Model) bool {
+			return reflect.DeepEqual(m.Notices, want) || len(want) == 0 && len(m.Notices) == 0
+		}
+	}
+	await(t, next, notices("a is running in feature, but no Claude Code session is active there"))
+	active(t, filepath.Dir(filepath.Dir(wt)))
+	await(t, next, notices())
+	active(t, filepath.Dir(filepath.Dir(path)))
+	await(t, next, notices("A Claude Code session works in main, but no task is running there"))
 }

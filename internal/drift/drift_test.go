@@ -29,6 +29,7 @@ func TestNotices(t *testing.T) {
 		wts   []Worktree
 		want  []string
 	}{
+		{"no worktrees (outside git)", []roadmap.TaskView{running("a")}, nil, nil},
 		{"nothing", []roadmap.TaskView{open("a")}, []Worktree{main(0)}, nil},
 		{"base task without session", []roadmap.TaskView{running("D.1")}, []Worktree{main(0)}, []string{"D.1 is running in main" + poolTail}},
 		{"base task, session in pool worktree", []roadmap.TaskView{running("D.1")}, []Worktree{main(0), {Label: "tidy", Kind: Pool, Sessions: 1}}, nil},
