@@ -39,7 +39,7 @@ func TestReadAssignsSessionsToRoots(t *testing.T) {
 		`{"type":"assistant","cwd":"/r/b","timestamp":"`+now.Add(-time.Minute).Format(time.RFC3339)+`","message":{"content":[{"type":"tool_use","id":"t","name":"Edit"}]}}`,
 	), now.Add(-time.Minute))
 	write(t, filepath.Join(dir, "-r-b", "notes.txt"), []byte("x"), now)
-	got := Read(dir, []string{"/r/a", "/r/b"}, now)
+	got := NewReader(dir).Read([]string{"/r/a", "/r/b"}, now)
 	want := []Session{
 		{ID: "s2", Root: "/r/b", LastActivity: now.Add(-time.Minute), Tool: "Edit"},
 		{ID: "s1", Root: "/r/a", LastActivity: now.Add(-time.Hour)},
@@ -53,7 +53,7 @@ func TestReadSkipsOldLogs(t *testing.T) {
 	dir := t.TempDir()
 	old := now.Add(-3 * time.Hour)
 	write(t, filepath.Join(dir, "-r-a", "s1.jsonl"), lines(entry("/r/a", old)), old)
-	if got := Read(dir, []string{"/r/a"}, now); len(got) != 0 {
+	if got := NewReader(dir).Read([]string{"/r/a"}, now); len(got) != 0 {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -62,7 +62,7 @@ func TestReadSkipsForeignCwd(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "-elsewhere", "s1.jsonl"), lines(entry("/elsewhere", now)), now)
 	write(t, filepath.Join(dir, "-r-a", "s2.jsonl"), lines(`{"type":"ai-title","aiTitle":"x"}`), now)
-	if got := Read(dir, []string{"/r/a"}, now); len(got) != 0 {
+	if got := NewReader(dir).Read([]string{"/r/a"}, now); len(got) != 0 {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -78,7 +78,7 @@ func TestReadOnlyTail(t *testing.T) {
 	}
 	b.WriteString(entry("/r/a", now.Add(-time.Minute)) + "\n")
 	write(t, filepath.Join(dir, "-r-a", "s1.jsonl"), []byte(b.String()), now)
-	got := Read(dir, []string{"/r/a"}, now)
+	got := NewReader(dir).Read([]string{"/r/a"}, now)
 	if len(got) != 1 || got[0].Tool != "" || !got[0].LastActivity.Equal(now.Add(-time.Minute)) {
 		t.Fatalf("got %+v", got)
 	}
@@ -96,7 +96,7 @@ func TestReadCountsRunningSubagents(t *testing.T) {
 	write(t, filepath.Join(sub, "agent-c.jsonl"), lines(entry("/r/a", now)), now)
 	write(t, filepath.Join(sub, "agent-d.jsonl"), lines(entry("/r/a", old)), old)
 	write(t, filepath.Join(sub, "agent-d.meta.json"), []byte(`{"finished":false}`), old)
-	got := Read(dir, []string{"/r/a"}, now)
+	got := NewReader(dir).Read([]string{"/r/a"}, now)
 	if len(got) != 1 || got[0].Subagents != 2 {
 		t.Fatalf("got %+v", got)
 	}
@@ -118,14 +118,14 @@ func TestReadResolvesSymlinkedCwd(t *testing.T) {
 	}
 	dir := filepath.Join(tmp, "projects")
 	write(t, filepath.Join(dir, "-link", "s1.jsonl"), lines(entry(link, now)), now)
-	got := Read(dir, []string{root}, now)
+	got := NewReader(dir).Read([]string{root}, now)
 	if len(got) != 1 || got[0].Root != root {
 		t.Fatalf("got %+v", got)
 	}
 }
 
 func TestReadMissingDir(t *testing.T) {
-	if got := Read(filepath.Join(t.TempDir(), "missing"), []string{"/r/a"}, now); got != nil {
+	if got := NewReader(filepath.Join(t.TempDir(), "missing")).Read([]string{"/r/a"}, now); got != nil {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -151,8 +151,28 @@ func TestReadSubagentStoppedByUserNotRunning(t *testing.T) {
 	sub := filepath.Join(dir, "-r-a", "s1", "subagents")
 	write(t, filepath.Join(sub, "agent-a.jsonl"), lines(entry("/r/a", now)), now)
 	write(t, filepath.Join(sub, "agent-a.meta.json"), []byte(`{"agentType":"x","stoppedByUser":true}`), now)
-	got := Read(dir, []string{"/r/a"}, now)
+	got := NewReader(dir).Read([]string{"/r/a"}, now)
 	if len(got) != 1 || got[0].Subagents != 0 {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestReaderReusesUnchangedLogs(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "-r", "s1.jsonl")
+	roots := []string{"/r/a", "/r/b"}
+	write(t, path, lines(entry("/r/a", now)), now)
+	r := NewReader(dir)
+	if got := r.Read(roots, now); len(got) != 1 || got[0].Root != "/r/a" {
+		t.Fatalf("first read: %+v", got)
+	}
+	// same size and modification time: the log counts as unchanged and is not read again
+	write(t, path, lines(entry("/r/b", now)), now)
+	if got := r.Read(roots, now); len(got) != 1 || got[0].Root != "/r/a" {
+		t.Fatalf("unchanged log: %+v", got)
+	}
+	write(t, path, lines(entry("/r/b", now)), now.Add(-time.Second))
+	if got := r.Read(roots, now); len(got) != 1 || got[0].Root != "/r/b" {
+		t.Fatalf("changed log: %+v", got)
 	}
 }

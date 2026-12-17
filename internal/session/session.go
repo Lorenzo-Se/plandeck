@@ -40,11 +40,30 @@ func ProjectsDir() (string, error) {
 	return filepath.Join(home, ".claude", "projects"), nil
 }
 
-// Read returns the sessions in projectsDir whose log was modified within Window before now and whose
-// working directory lies in one of roots, newest activity first. A folder, log or sub-agent that cannot be
-// read is left out.
-func Read(projectsDir string, roots []string, now time.Time) []Session {
-	folders, err := os.ReadDir(projectsDir)
+// Reader reads the sessions of one projects folder. It keeps the parsed state of every log it read, so a
+// log that did not change since the last call is not read again. A Reader is not safe for concurrent use.
+type Reader struct {
+	dir   string
+	cache map[string]cached // log path → its state when it had this size and modification time
+}
+
+type cached struct {
+	mod  time.Time
+	size int64
+	st   state
+}
+
+// NewReader returns a Reader for projectsDir (see ProjectsDir).
+func NewReader(projectsDir string) *Reader {
+	return &Reader{dir: projectsDir}
+}
+
+// Read returns the sessions whose log was modified within Window before now and whose working directory
+// lies in one of roots, newest activity first. A folder, log or sub-agent that cannot be read is left out.
+func (r *Reader) Read(roots []string, now time.Time) []Session {
+	next := map[string]cached{}
+	defer func() { r.cache = next }()
+	folders, err := os.ReadDir(r.dir)
 	if err != nil {
 		return nil
 	}
@@ -54,7 +73,7 @@ func Read(projectsDir string, roots []string, now time.Time) []Session {
 		if !folder.IsDir() {
 			continue
 		}
-		dir := filepath.Join(projectsDir, folder.Name())
+		dir := filepath.Join(r.dir, folder.Name())
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -68,12 +87,17 @@ func Read(projectsDir string, roots []string, now time.Time) []Session {
 			if err != nil || !info.ModTime().After(since) {
 				continue
 			}
-			tail, err := readTail(filepath.Join(dir, e.Name()))
-			if err != nil {
-				continue
+			path := filepath.Join(dir, e.Name())
+			c, ok := r.cache[path]
+			if !ok || !c.mod.Equal(info.ModTime()) || c.size != info.Size() {
+				tail, err := readTail(path)
+				if err != nil {
+					continue
+				}
+				c = cached{mod: info.ModTime(), size: info.Size(), st: parse(tail)}
 			}
-			st := parse(tail)
-			cwd := st.cwd
+			next[path] = c
+			cwd := c.st.cwd
 			if resolved, err := filepath.EvalSymlinks(cwd); err == nil {
 				cwd = resolved
 			}
@@ -81,12 +105,12 @@ func Read(projectsDir string, roots []string, now time.Time) []Session {
 			if !ok {
 				continue
 			}
-			last := st.last
+			last := c.st.last
 			if last.IsZero() {
 				last = info.ModTime()
 			}
 			sessions = append(sessions, Session{
-				ID: id, Root: root, LastActivity: last, Tool: st.tool,
+				ID: id, Root: root, LastActivity: last, Tool: c.st.tool,
 				Subagents: runningSubagents(filepath.Join(dir, id, "subagents"), since),
 			})
 		}

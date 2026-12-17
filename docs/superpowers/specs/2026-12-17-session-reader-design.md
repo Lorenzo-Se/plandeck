@@ -8,7 +8,9 @@ plandeck should know which Claude Code sessions are working in which worktree. A
 
 ## Goals
 
-- A package `internal/session` with `Read(projectsDir string, roots []string, now time.Time) []Session`.
+- A package `internal/session` with `NewReader(projectsDir string) *Reader` and
+  `(*Reader).Read(roots []string, now time.Time) []Session`. The Reader keeps the parsed state per log and
+  reads a log again only when its size or modification time changed (`serve` polls every 500 ms).
 - Per session: id, worktree root, last activity, current tool (name only), number of running sub-agents.
 - Only logs modified in the last 2 h, and only their last 2 MiB.
 - Tolerant: unparsable or unknown lines are skipped; a log without a usable `cwd` yields no session.
