@@ -1,0 +1,71 @@
+# A.2 Live sessions in serve (short design)
+
+## Intent
+
+`serve` shows which Claude Code sessions work in which worktree and on which running task, so the person watching
+the board sees at a glance what the agents are doing right now. A.1 reads the sessions, A.4 lists every worktree;
+A.2 brings both into the view. A.3 (todo progress) and D.1 (drift) build on it.
+
+## Goals
+
+- Per session: last activity, current tool (name only), running sub-agents.
+- Sessions appear at their worktree (Branches popover, also worktrees without a roadmap) and at the running tasks
+  of that worktree (board card, graph node, task detail).
+- A switch in the view hides all of it, stored like "Show done". Reason: screen sharing and less noise; the server
+  keeps reading the logs.
+
+## Non-goals
+
+- No prompts, commands, tool inputs or paths in the model or the view (privacy).
+- No todos (A.3), no Codex (A.5), no drift warnings (D.1).
+- No server-side switch (`--no-sessions`): not needed for the stated reason.
+- `next` and `check` stay roadmap-only.
+
+## Approaches
+
+1. **The server links sessions to tasks** (chosen): sessions go into every `WorktreeInfo` and into every running
+   `TaskView`. The linking rule lives in Go and is tested there; the web only displays.
+2. The web links tasks to worktrees via `origins`: less JSON, but the rule would sit untested in TypeScript and the
+   web would need to know how the base and origins relate.
+3. Sessions only in the Branches popover: simplest, but misses "and its running tasks".
+
+A separate sessions panel was dropped: sessions belong to a worktree, and the view already has both places.
+
+## Design
+
+- **Model** (`internal/roadmap/model.go`, mirrored in `web/src/model.ts`):
+  `Session{ID, Worktree (label), LastActivity (RFC 3339), Tool ("" when none), Subagents}`.
+  `WorktreeInfo.Sessions []Session` and `TaskView.Sessions []Session`, never nil, newest activity first. No root
+  path in the model.
+- **Server**: one `session.Reader` for `session.ProjectsDir()`; it is read on the regular list cadence (every 2 s,
+  together with the changed files), with the paths of all worktrees as roots. Only `poll` uses the Reader. No
+  projects folder, an unreadable log or no git repository: no sessions, never a notice.
+- **Linking rule** (in the server, after the merge): a task gets the sessions of
+  - the base worktree when the task is `running` in the base roadmap;
+  - another included worktree when its origin for the task has status `running`, or the task is new there and
+    `running` in that worktree's roadmap.
+  A worktree that only inherited `running` from its fork point does not count (it would put unrelated sessions on
+  the task). An excluded worktree links no tasks; its sessions stay in the popover.
+- **Web**:
+  - One session line: `● Claude · Bash · 2 sub-agents · 12 s ago` (no tool: no tool part; no sub-agents: no
+    sub-agent part). The dot is coloured while the last activity is under 2 minutes old, muted after. The age is
+    computed in the browser and ticks, so the server does not push a new model for the clock.
+  - Board card and task detail: one line per session (at most 3, then `+ N more`); the detail names the worktree.
+  - Graph node (fixed size): a small session dot with the count next to the id.
+  - Branches popover: the session lines under each worktree's label; the Branches button shows the number of
+    sessions.
+  - Toggle "Sessions" in the toolbar, on both tabs, stored in localStorage (`plandeck.showSessions`, default on).
+    Off: no session lines, dots or counts anywhere.
+- README: a line on sessions and the switch.
+
+## Proof
+
+- `internal/server`: with `CLAUDE_CONFIG_DIR` pointing at fixture logs: a session lands at its worktree (also one
+  without a roadmap); linking for base-running, origin-running, new-and-running, inherited-running (no link) and
+  excluded worktree (no link).
+- `go test ./...`, `npm --prefix web run build`; look at `serve` on this repository with live sessions, toggle on
+  and off.
+
+## Left to the builder
+
+Exact wording, colours and spacing; test fixture details; how the age ticks.
