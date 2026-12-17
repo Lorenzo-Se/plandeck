@@ -106,3 +106,37 @@ func TestRootOf(t *testing.T) {
 		}
 	}
 }
+
+const (
+	userMsg   = `{"type":"user","cwd":"/r/a","timestamp":"2026-12-17T10:00:00Z","message":{"content":"do it"}}`
+	toolUse   = `{"type":"assistant","cwd":"/r/a","timestamp":"2026-12-17T10:00:01Z","message":{"content":[{"type":"tool_use","id":"a","name":"Bash"}]}}`
+	toolDone  = `{"type":"user","cwd":"/r/a","timestamp":"2026-12-17T10:00:02Z","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]}}`
+	endTurn   = `{"type":"assistant","cwd":"/r/a","timestamp":"2026-12-17T10:00:03Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"done"}]}}`
+	duration  = `{"type":"system","subtype":"turn_duration","cwd":"/r/a","timestamp":"2026-12-17T10:00:04Z"}`
+	interrupt = `{"type":"user","cwd":"/r/a","timestamp":"2026-12-17T10:00:04Z","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}`
+)
+
+func working(t *testing.T, want bool, ls ...string) {
+	t.Helper()
+	if got := parse(lines(ls...)).working; got != want {
+		t.Fatalf("working %v, want %v", got, want)
+	}
+}
+
+func TestParseWorkingAfterUserTurn(t *testing.T) { working(t, true, userMsg) }
+func TestParseNotWorkingAfterEndTurn(t *testing.T) {
+	working(t, false, userMsg, toolUse, toolDone, endTurn)
+}
+func TestParseNotWorkingAfterTurnDuration(t *testing.T) { working(t, false, userMsg, duration) }
+func TestParseNotWorkingAfterInterrupt(t *testing.T)    { working(t, false, userMsg, toolUse, interrupt) }
+func TestParseWorkingOnToolUse(t *testing.T)            { working(t, true, toolUse) }
+func TestParseToolResultKeepsTurn(t *testing.T)         { working(t, true, userMsg, toolUse, toolDone) }
+func TestParseNoLinesNotWorking(t *testing.T)           { working(t, false) }
+
+func TestParseMetaLinesDoNotStartTurn(t *testing.T) {
+	working(t, false, userMsg, endTurn,
+		`{"type":"user","isMeta":true,"cwd":"/r/a","timestamp":"2026-12-17T10:00:05Z","message":{"content":"caveat"}}`,
+		`{"type":"user","cwd":"/r/a","timestamp":"2026-12-17T10:00:06Z","message":{"content":"<command-name>/clear</command-name>"}}`,
+		`{"type":"user","isCompactSummary":true,"cwd":"/r/a","timestamp":"2026-12-17T10:00:07Z","message":{"content":"summary"}}`,
+	)
+}

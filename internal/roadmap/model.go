@@ -46,6 +46,7 @@ type Session struct {
 	LastActivity time.Time `json:"lastActivity"`
 	Tool         string    `json:"tool"` // name of the tool that runs right now, "" when none
 	Subagents    int       `json:"subagents"`
+	Working      bool      `json:"working"` // the agent works rather than waits for the person
 }
 
 // MaxFiles is the most changed files a WorktreeInfo lists.

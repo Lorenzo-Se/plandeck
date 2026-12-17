@@ -273,7 +273,7 @@ func (s *Server) sessionsByLabel() map[string][]roadmap.Session {
 		if !ok {
 			continue
 		}
-		by[l] = append(by[l], roadmap.Session{ID: se.ID, Worktree: l, LastActivity: se.LastActivity.UTC().Truncate(time.Millisecond), Tool: se.Tool, Subagents: se.Subagents})
+		by[l] = append(by[l], roadmap.Session{ID: se.ID, Worktree: l, LastActivity: se.LastActivity.UTC().Truncate(time.Millisecond), Tool: se.Tool, Subagents: se.Subagents, Working: se.Working})
 	}
 	return by
 }

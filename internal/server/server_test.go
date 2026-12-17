@@ -589,6 +589,11 @@ func TestEventsSessionsAtWorktree(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q\nwant %q", got, want)
 	}
+	for _, w := range m.Worktrees {
+		if w.Label == "feature" && !w.Sessions[0].Working {
+			t.Fatalf("s2 has a running tool but is not working: %+v", w.Sessions[0])
+		}
+	}
 }
 
 func TestEventsNoSessionsWithoutProjects(t *testing.T) {

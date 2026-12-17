@@ -25,6 +25,7 @@ type Session struct {
 	LastActivity time.Time // newest timestamp in the log, else the log's modification time
 	Tool         string    // name of the tool that runs right now, "" when none
 	Subagents    int       // sub-agents that run right now
+	Working      bool      // its turn is open, a tool or a sub-agent runs: the agent works rather than waits
 }
 
 // ProjectsDir returns the folder that holds Claude Code's session logs: $CLAUDE_CONFIG_DIR/projects when
@@ -112,9 +113,10 @@ func (r *Reader) Read(roots []string, now time.Time) []Session {
 			} else if !last.After(since) {
 				continue // idle: only lines without a timestamp were written since
 			}
+			subagents := runningSubagents(filepath.Join(dir, id, "subagents"), since)
 			sessions = append(sessions, Session{
-				ID: id, Root: root, LastActivity: last, Tool: c.st.tool,
-				Subagents: runningSubagents(filepath.Join(dir, id, "subagents"), since),
+				ID: id, Root: root, LastActivity: last, Tool: c.st.tool, Subagents: subagents,
+				Working: c.st.working || c.st.tool != "" || subagents > 0,
 			})
 		}
 	}

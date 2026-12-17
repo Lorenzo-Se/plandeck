@@ -41,8 +41,8 @@ func TestReadAssignsSessionsToRoots(t *testing.T) {
 	write(t, filepath.Join(dir, "-r-b", "notes.txt"), []byte("x"), now)
 	got := NewReader(dir).Read([]string{"/r/a", "/r/b"}, now)
 	want := []Session{
-		{ID: "s2", Root: "/r/b", LastActivity: now.Add(-time.Minute), Tool: "Edit"},
-		{ID: "s1", Root: "/r/a", LastActivity: now.Add(-time.Hour)},
+		{ID: "s2", Root: "/r/b", LastActivity: now.Add(-time.Minute), Tool: "Edit", Working: true},
+		{ID: "s1", Root: "/r/a", LastActivity: now.Add(-time.Hour), Working: true}, // its last line is the person's message
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
