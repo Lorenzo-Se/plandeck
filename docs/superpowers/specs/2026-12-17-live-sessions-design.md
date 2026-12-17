@@ -91,3 +91,12 @@ signal, so both come together, still in A.2.
   `needs` edges move (React Flow `animated`); a waiting session leaves both still. Session lines fade in; a new tool
   name cross-fades. All motion stops under `prefers-reduced-motion`, and the Sessions switch hides it with the rest.
 - **Not added:** tool details (commands, paths), activity history, sub-agent names.
+
+### Revision: a ring instead of moving borders (2026-12-17)
+
+The travelling dashed border was too loud, and a second dot next to the task's state dot read as another state.
+Replaced, on the person's idea: sessions draw a ring around the task's state dot (graph node) and around a small dot
+in each session line, grey and complete while they wait, a violet arc turning like a loading ring while one works.
+Violet because every other colour has a meaning (blue running, green ready, grey done and waiting, orange critical
+path). No moving border, no animated edges, no session count in the node (tooltip and detail have it). Reduced
+motion: the ring is still, violet while working.

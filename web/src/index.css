@@ -132,31 +132,3 @@ html {
 html.dark {
   color-scheme: dark;
 }
-
-/* Live sessions: the border of a task an agent works on travels; its incoming needs edges move slower than React
-   Flow's default. Both stop for people who ask for less motion. */
-.working-border {
-    fill: none;
-    stroke: var(--color-blue-500);
-    stroke-width: 1.5;
-    stroke-dasharray: 8 6;
-    animation: working-travel 1.2s linear infinite;
-}
-@keyframes working-travel {
-    to {
-        stroke-dashoffset: -28;
-    }
-}
-.react-flow__edge.animated path {
-    animation-duration: 1.5s;
-}
-@media (prefers-reduced-motion: reduce) {
-    .working-border,
-    .react-flow__edge.animated path {
-        animation: none;
-    }
-    /* a still dashed needs edge would read as an after edge */
-    .react-flow__edge.animated path {
-        stroke-dasharray: none;
-    }
-}

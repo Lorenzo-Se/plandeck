@@ -49,7 +49,7 @@ plandeck next     # lists what can start now
   - A changed task names its branch ("running in offline-mode").
   - **Branches** in the header lists every worktree with its changed files (git status, refreshed every 2 s) and chooses which worktrees' roadmaps to include.
   - Conflicts between branches, and worktrees whose file is invalid, appear as notices above the view.
-- **Sessions**: live Claude Code sessions (from the local logs in `~/.claude/projects`, active in the last 2 hours) appear at their worktree in **Branches** and at the running tasks of that worktree: whether the agent works or waits for you, its current tool, running sub-agents and last activity, never prompts or commands. While an agent works, its dot pulses, and in the graph the task's border and its incoming `needs` edges move (not with reduced motion). The **Sessions** switch hides them, for example while you share your screen.
+- **Sessions**: live Claude Code sessions (from the local logs in `~/.claude/projects`, active in the last 2 hours) appear at their worktree in **Branches** and at the running tasks of that worktree: whether the agent works or waits for you, its current tool, running sub-agents and last activity, never prompts or commands. A task with sessions gets a ring around its state dot: grey while they wait, a turning violet arc while one works (still and violet with reduced motion). The **Sessions** switch hides them, for example while you share your screen.
 - **Everywhere**: click a task to highlight what it builds on and what waits for it, and to see its note and plan. Press Esc to clear. Graph, board and switches update on every save and are remembered per project.
 
 ## The file

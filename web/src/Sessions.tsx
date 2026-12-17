@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import type { Session } from "./model"
 
-const activeMs = 2 * 60 * 1000 // a session counts as active while its last activity is this recent
 
 // useNow returns the current time in milliseconds, updated every everyMs, so ages tick without a new model.
 export function useNow(everyMs: number): number {
@@ -27,38 +26,61 @@ export function isWorking(s: Session): boolean {
   return s.working
 }
 
-// anyActive tells whether one of sessions was active within the last 2 minutes at now.
-export function anyActive(sessions: Session[], now: number): boolean {
-  return sessions.some((s) => now - Date.parse(s.lastActivity) < activeMs)
+// count words how many sessions there are and how many of them work: "2 sessions, 1 working".
+function count(sessions: Session[]): string {
+  const working = sessions.filter(isWorking).length
+  return `${sessions.length} ${sessions.length === 1 ? "session" : "sessions"}, ${working} working`
 }
 
-// SessionDot marks live sessions: blue with a pulsing ring while working, blue while recently active, muted after.
-export function SessionDot({ working, active, className }: { working?: boolean; active: boolean; className?: string }) {
+// SessionRing draws a ring around its child (a task's state dot) when sessions work on it: a full grey ring while they
+// wait, a violet arc that turns like a loading ring while one of them works. Without sessions it is just the child.
+// The ring takes no layout room, so a dot keeps its place whether a ring is drawn or not.
+export function SessionRing({ sessions, children }: { sessions: Session[]; children: ReactNode }) {
+  if (sessions.length === 0) return children
+  const working = sessions.some(isWorking)
   return (
-    <span aria-hidden className={cn("relative inline-flex size-1.5 shrink-0", className)}>
-      {working && <span className="absolute inset-0 animate-ping rounded-full bg-blue-500 opacity-75 motion-reduce:animate-none" />}
-      <span className={cn("relative inline-block size-1.5 rounded-full", working || active ? "bg-blue-500" : "bg-neutral-400 dark:bg-neutral-500")} />
+    <span className="relative -m-[3px] inline-flex size-3.5 shrink-0 items-center justify-center" title={count(sessions)}>
+      <svg aria-hidden viewBox="0 0 14 14" className="absolute inset-0 size-3.5">
+        <circle cx={7} cy={7} r={6} fill="none" strokeWidth={1.5} className="stroke-neutral-300 dark:stroke-neutral-600" />
+        {working && (
+          <circle
+            cx={7}
+            cy={7}
+            r={6}
+            fill="none"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            // a third of the ring turns; with reduced motion the whole ring is violet and still
+            className="origin-center animate-spin stroke-violet-500 [animation-duration:1.1s] [stroke-dasharray:12_26] motion-reduce:animate-none motion-reduce:[stroke-dasharray:none]"
+          />
+        )}
+      </svg>
+      {children}
     </span>
   )
 }
 
-// SessionCount shows how many sessions there are behind a dot that pulses while one of them works; nothing for none.
-export function SessionCount({ sessions, className }: { sessions: Session[]; className?: string }) {
-  const now = useNow(5000)
-  if (sessions.length === 0) return null
-  const working = sessions.filter((s) => isWorking(s)).length
+// SessionMark is the mark of one session or a group of them: the ring around a small dot, violet while working.
+export function SessionMark({ sessions }: { sessions: Session[] }) {
   return (
-    <span
-      className={cn("text-muted-foreground flex shrink-0 items-center gap-1 tabular-nums", className)}
-      title={`${sessions.length} ${sessions.length === 1 ? "session" : "sessions"}, ${working} working`}
-    >
-      <SessionDot working={working > 0} active={anyActive(sessions, now)} />
+    <SessionRing sessions={sessions}>
+      <span aria-hidden className={cn("size-1.5 rounded-full", sessions.some(isWorking) ? "bg-violet-500" : "bg-neutral-400 dark:bg-neutral-500")} />
+    </SessionRing>
+  )
+}
+
+// SessionCount shows how many sessions there are behind their mark; nothing for none.
+export function SessionCount({ sessions, className }: { sessions: Session[]; className?: string }) {
+  if (sessions.length === 0) return null
+  return (
+    <span className={cn("text-muted-foreground flex shrink-0 items-center gap-1.5 tabular-nums", className)} title={count(sessions)}>
+      <SessionMark sessions={sessions} />
       {sessions.length}
     </span>
   )
 }
 
-// SessionList shows one line per session, at most max, then how many more there are; nothing for none.
+// SessionList shows one line per session with its mark, at most max, then how many more there are; nothing for none.
 // A line reads "Claude · Bash · 2 sub-agents · 12 s ago" while the agent works, "Claude · waiting for you · …" after.
 export function SessionList({ sessions, showWorktree, max = 3 }: { sessions: Session[]; showWorktree?: boolean; max?: number }) {
   const now = useNow(5000)
@@ -70,7 +92,7 @@ export function SessionList({ sessions, showWorktree, max = 3 }: { sessions: Ses
         const doing = working ? s.tool || "working" : "waiting for you"
         return (
           <li key={s.id} className="animate-in fade-in slide-in-from-bottom-1 flex min-w-0 items-center gap-1.5 duration-300 motion-reduce:animate-none">
-            <SessionDot working={working} active={anyActive([s], now)} />
+            <SessionMark sessions={[s]} />
             <span className="truncate">
               {showWorktree ? `Claude in ${s.worktree}` : "Claude"} ·{" "}
               {/* keyed, so a new tool or state fades in instead of replacing the old text at once */}
@@ -84,16 +106,5 @@ export function SessionList({ sessions, showWorktree, max = 3 }: { sessions: Ses
       })}
       {sessions.length > max && <li className="pl-3">+ {sessions.length - max} more</li>}
     </ul>
-  )
-}
-
-// WorkingBorder draws a dashed ring that travels around a box of width × height while one of sessions works.
-export function WorkingBorder({ sessions, width, height }: { sessions: Session[]; width: number; height: number }) {
-  if (!sessions.some(isWorking)) return null
-  return (
-    <svg aria-hidden className="pointer-events-none absolute inset-0 overflow-visible" width={width} height={height}>
-      {/* a ring 3px outside the node, so it does not mix with the node's own border (critical path) */}
-      <rect x={-3.5} y={-3.5} width={width + 7} height={height + 7} rx={13} className="working-border" />
-    </svg>
   )
 }
