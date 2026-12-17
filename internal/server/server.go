@@ -302,7 +302,24 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServerFS(dist))
 	mux.HandleFunc("/api/events", s.events)
-	return mux
+	return localOnly(mux)
+}
+
+// localOnly answers only requests addressed to this machine by name or address, so a page on another site whose
+// name resolves to 127.0.0.1 (DNS rebinding) cannot read the roadmap or the changed files of the worktrees.
+func localOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		switch host {
+		case "127.0.0.1", "localhost", "::1":
+			next.ServeHTTP(w, r)
+		default:
+			http.Error(w, "plandeck answers only on 127.0.0.1", http.StatusForbidden)
+		}
+	})
 }
 
 // events streams the model as server-sent events: once on connect, then after every change. The query

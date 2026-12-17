@@ -473,3 +473,25 @@ func TestEventsFilesCapped(t *testing.T) {
 		t.Fatalf("worktrees %d, files %d, more %d", len(m.Worktrees), len(m.Worktrees[0].Files), m.Worktrees[0].More)
 	}
 }
+
+// A page on another site whose name resolves to 127.0.0.1 (DNS rebinding) must not read the model.
+func TestRejectsForeignHost(t *testing.T) {
+	path, _ := start(t, small)
+	ts := httptest.NewServer(New(path, "docs/roadmap.toml").Handler())
+	t.Cleanup(ts.Close)
+	for host, want := range map[string]int{"evil.example": http.StatusForbidden, "evil.example:80": http.StatusForbidden, "localhost:1": http.StatusOK, "[::1]:1": http.StatusOK} {
+		req, err := http.NewRequest("GET", ts.URL+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = host
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("host %q: status %d, want %d", host, resp.StatusCode, want)
+		}
+	}
+}
