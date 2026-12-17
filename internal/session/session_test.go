@@ -144,3 +144,15 @@ func TestProjectsDir(t *testing.T) {
 		t.Fatalf("got %q, %v", got, err)
 	}
 }
+
+func TestReadSubagentStoppedByUserNotRunning(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "-r-a", "s1.jsonl"), lines(entry("/r/a", now)), now)
+	sub := filepath.Join(dir, "-r-a", "s1", "subagents")
+	write(t, filepath.Join(sub, "agent-a.jsonl"), lines(entry("/r/a", now)), now)
+	write(t, filepath.Join(sub, "agent-a.meta.json"), []byte(`{"agentType":"x","stoppedByUser":true}`), now)
+	got := Read(dir, []string{"/r/a"}, now)
+	if len(got) != 1 || got[0].Subagents != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}

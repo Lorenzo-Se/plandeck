@@ -122,7 +122,7 @@ func readTail(path string) ([]byte, error) {
 }
 
 // runningSubagents counts the sub-agent logs in dir modified after since whose meta file does not say
-// they finished.
+// they finished or were stopped by the user.
 func runningSubagents(dir string, since time.Time) int {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -139,9 +139,10 @@ func runningSubagents(dir string, since time.Time) int {
 			continue
 		}
 		var meta struct {
-			Finished bool `json:"finished"`
+			Finished      bool `json:"finished"`
+			StoppedByUser bool `json:"stoppedByUser"`
 		}
-		if data, err := os.ReadFile(filepath.Join(dir, name+".meta.json")); err == nil && json.Unmarshal(data, &meta) == nil && meta.Finished {
+		if data, err := os.ReadFile(filepath.Join(dir, name+".meta.json")); err == nil && json.Unmarshal(data, &meta) == nil && (meta.Finished || meta.StoppedByUser) {
 			continue
 		}
 		n++
