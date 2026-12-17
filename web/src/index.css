@@ -155,4 +155,8 @@ html.dark {
     .react-flow__edge.animated path {
         animation: none;
     }
+    /* a still dashed needs edge would read as an after edge */
+    .react-flow__edge.animated path {
+        stroke-dasharray: none;
+    }
 }

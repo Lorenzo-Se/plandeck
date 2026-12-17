@@ -3,7 +3,6 @@ import { cn } from "@/lib/utils"
 import type { Session } from "./model"
 
 const activeMs = 2 * 60 * 1000 // a session counts as active while its last activity is this recent
-const staleMs = 30 * 60 * 1000 // an open turn this silent is a killed terminal, not work
 
 // useNow returns the current time in milliseconds, updated every everyMs, so ages tick without a new model.
 export function useNow(everyMs: number): number {
@@ -23,9 +22,9 @@ export function age(lastActivity: string, now: number): string {
   return `${Math.floor(s / 3600)} h ago`
 }
 
-// isWorking tells whether the agent of s works at now: its turn is open and it was not silent for half an hour.
-export function isWorking(s: Session, now: number): boolean {
-  return s.working && now - Date.parse(s.lastActivity) < staleMs
+// isWorking tells whether the agent of s works; the server already counts a turn silent for half an hour as not.
+export function isWorking(s: Session): boolean {
+  return s.working
 }
 
 // anyActive tells whether one of sessions was active within the last 2 minutes at now.
@@ -47,7 +46,7 @@ export function SessionDot({ working, active, className }: { working?: boolean; 
 export function SessionCount({ sessions, className }: { sessions: Session[]; className?: string }) {
   const now = useNow(5000)
   if (sessions.length === 0) return null
-  const working = sessions.filter((s) => isWorking(s, now)).length
+  const working = sessions.filter((s) => isWorking(s)).length
   return (
     <span
       className={cn("text-muted-foreground flex shrink-0 items-center gap-1 tabular-nums", className)}
@@ -67,7 +66,7 @@ export function SessionList({ sessions, showWorktree, max = 3 }: { sessions: Ses
   return (
     <ul className="text-muted-foreground flex flex-col gap-0.5 text-xs">
       {sessions.slice(0, max).map((s) => {
-        const working = isWorking(s, now)
+        const working = isWorking(s)
         const doing = working ? s.tool || "working" : "waiting for you"
         return (
           <li key={s.id} className="animate-in fade-in slide-in-from-bottom-1 flex min-w-0 items-center gap-1.5 duration-300 motion-reduce:animate-none">
@@ -90,8 +89,7 @@ export function SessionList({ sessions, showWorktree, max = 3 }: { sessions: Ses
 
 // WorkingBorder draws a dashed ring that travels around a box of width × height while one of sessions works.
 export function WorkingBorder({ sessions, width, height }: { sessions: Session[]; width: number; height: number }) {
-  const now = useNow(5000)
-  if (!sessions.some((s) => isWorking(s, now))) return null
+  if (!sessions.some(isWorking)) return null
   return (
     <svg aria-hidden className="pointer-events-none absolute inset-0 overflow-visible" width={width} height={height}>
       {/* a ring 3px outside the node, so it does not mix with the node's own border (critical path) */}

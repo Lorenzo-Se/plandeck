@@ -140,3 +140,22 @@ func TestParseMetaLinesDoNotStartTurn(t *testing.T) {
 		`{"type":"user","isCompactSummary":true,"cwd":"/r/a","timestamp":"2026-12-17T10:00:07Z","message":{"content":"summary"}}`,
 	)
 }
+
+// Claude Code ends a turn it gave up on (rate limit, overloaded) with a synthetic assistant line, not end_turn.
+func TestParseNotWorkingAfterApiError(t *testing.T) {
+	working(t, false, userMsg, toolUse, toolDone,
+		`{"type":"assistant","isApiErrorMessage":true,"cwd":"/r/a","timestamp":"2026-12-17T10:00:03Z","message":{"model":"<synthetic>","stop_reason":"stop_sequence","content":[{"type":"text","text":"API Error"}]}}`)
+}
+
+func TestParseToolUseStopReasonKeepsTurn(t *testing.T) {
+	working(t, true, userMsg,
+		`{"type":"assistant","cwd":"/r/a","timestamp":"2026-12-17T10:00:01Z","message":{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"a","name":"Bash"}]}}`,
+		toolDone)
+}
+
+// A ! command in Claude Code's bash mode is logged as user lines, but no model turn follows.
+func TestParseBashModeDoesNotStartTurn(t *testing.T) {
+	working(t, false, userMsg, endTurn,
+		`{"type":"user","cwd":"/r/a","timestamp":"2026-12-17T10:00:05Z","message":{"content":"<bash-input>ls</bash-input>"}}`,
+		`{"type":"user","cwd":"/r/a","timestamp":"2026-12-17T10:00:06Z","message":{"content":"<bash-stdout>a</bash-stdout><bash-stderr></bash-stderr>"}}`)
+}

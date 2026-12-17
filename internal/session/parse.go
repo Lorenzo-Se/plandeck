@@ -29,6 +29,7 @@ type line struct {
 	Timestamp        string `json:"timestamp"`
 	IsMeta           bool   `json:"isMeta"`
 	IsCompactSummary bool   `json:"isCompactSummary"`
+	IsAPIError       bool   `json:"isApiErrorMessage"`
 	Message          struct {
 		StopReason string          `json:"stop_reason"`
 		Content    json.RawMessage `json:"content"` // a list of blocks, or a plain string
@@ -60,7 +61,7 @@ func parse(tail []byte) state {
 		if t, err := time.Parse(time.RFC3339, l.Timestamp); err == nil && t.After(st.last) {
 			st.last = t
 		}
-		if l.Type == "system" && l.Subtype == "turn_duration" || l.Type == "assistant" && l.Message.StopReason == "end_turn" {
+		if l.Type == "system" && l.Subtype == "turn_duration" || l.Type == "assistant" && endsTurn(l) {
 			st.working = false
 		}
 		var text string
@@ -100,6 +101,16 @@ func parse(tail []byte) state {
 	return st
 }
 
+// endsTurn tells whether an assistant line ends the turn: end_turn, or any other stop than a tool call, such as the
+// synthetic line Claude Code writes when it gives up on an API error (stop_sequence, isApiErrorMessage).
+func endsTurn(l line) bool {
+	switch l.Message.StopReason {
+	case "", "tool_use", "pause_turn":
+		return l.IsAPIError
+	}
+	return true
+}
+
 // userTurn tells what a user line does to the turn: a message from the person starts it (true), an interrupt ends
 // it (false); tool results, meta lines, compact summaries and local commands leave it as it is (ok false).
 func userTurn(l line, text string, blocks []block) (working, ok bool) {
@@ -118,7 +129,8 @@ func userTurn(l line, text string, blocks []block) (working, ok bool) {
 	switch {
 	case strings.HasPrefix(text, "[Request interrupted by user"):
 		return false, true
-	case strings.HasPrefix(text, "<command-name>"), strings.HasPrefix(text, "<command-message>"), strings.HasPrefix(text, "<local-command-"):
+	case strings.HasPrefix(text, "<command-name>"), strings.HasPrefix(text, "<command-message>"), strings.HasPrefix(text, "<local-command-"),
+		strings.HasPrefix(text, "<bash-"): // a ! command in bash mode: no model turn follows
 		return false, false
 	}
 	return true, true

@@ -42,7 +42,7 @@ func TestReadAssignsSessionsToRoots(t *testing.T) {
 	got := NewReader(dir).Read([]string{"/r/a", "/r/b"}, now)
 	want := []Session{
 		{ID: "s2", Root: "/r/b", LastActivity: now.Add(-time.Minute), Tool: "Edit", Working: true},
-		{ID: "s1", Root: "/r/a", LastActivity: now.Add(-time.Hour), Working: true}, // its last line is the person's message
+		{ID: "s1", Root: "/r/a", LastActivity: now.Add(-time.Hour)}, // its turn is open, but silent for longer than StaleWorking
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
@@ -184,5 +184,20 @@ func TestReaderReusesUnchangedLogs(t *testing.T) {
 	write(t, path, lines(entry("/r/b", now)), now.Add(-time.Second))
 	if got := r.Read(roots, now); len(got) != 1 || got[0].Root != "/r/b" {
 		t.Fatalf("changed log: %+v", got)
+	}
+}
+
+// An open turn silent for StaleWorking is a killed terminal, not work; the flip reaches the view because Read
+// recomputes it on every call.
+func TestReadStaleTurnNotWorking(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "-r-a", "fresh.jsonl"), lines(entry("/r/a", now.Add(-29*time.Minute))), now.Add(-29*time.Minute))
+	write(t, filepath.Join(dir, "-r-a", "stale.jsonl"), lines(entry("/r/a", now.Add(-31*time.Minute))), now.Add(-31*time.Minute))
+	got := map[string]bool{}
+	for _, s := range NewReader(dir).Read([]string{"/r/a"}, now) {
+		got[s.ID] = s.Working
+	}
+	if !reflect.DeepEqual(got, map[string]bool{"fresh": true, "stale": false}) {
+		t.Fatalf("working %v", got)
 	}
 }

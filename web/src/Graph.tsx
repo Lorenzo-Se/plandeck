@@ -114,8 +114,7 @@ export function Graph({ model, selected, onSelect, onClear, showDone, showList, 
     const out: Edge<EdgeData>[] = []
     const ownEdges = view && new Set(view.edges)
     const viewImplied = view && new Set(showDone ? view.implied : view.impliedOpen)
-    const now = Date.now()
-    const working = new Set(model.tasks.filter((t) => t.sessions.some((s) => isWorking(s, now))).map((t) => t.id)) // their needs edges move
+    const working = new Set(model.tasks.filter((t) => t.sessions.some(isWorking)).map((t) => t.id)) // their needs edges move
     for (const [i, e] of model.edges.entries()) {
       const from = rects.get(e.from)
       const to = rects.get(e.to)

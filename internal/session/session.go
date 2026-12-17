@@ -15,6 +15,9 @@ import (
 // Window: only logs modified this recently count as live.
 const Window = 2 * time.Hour
 
+// StaleWorking: an open turn silent this long is a killed terminal rather than work.
+const StaleWorking = 30 * time.Minute
+
 // TailBytes: only this many bytes at the end of a log are read.
 const TailBytes = 2 << 20
 
@@ -25,7 +28,7 @@ type Session struct {
 	LastActivity time.Time // newest timestamp in the log, else the log's modification time
 	Tool         string    // name of the tool that runs right now, "" when none
 	Subagents    int       // sub-agents that run right now
-	Working      bool      // its turn is open, a tool or a sub-agent runs: the agent works rather than waits
+	Working      bool      // its turn is open, a tool or a sub-agent runs, within StaleWorking: it works rather than waits
 }
 
 // ProjectsDir returns the folder that holds Claude Code's session logs: $CLAUDE_CONFIG_DIR/projects when
@@ -116,7 +119,7 @@ func (r *Reader) Read(roots []string, now time.Time) []Session {
 			subagents := runningSubagents(filepath.Join(dir, id, "subagents"), since)
 			sessions = append(sessions, Session{
 				ID: id, Root: root, LastActivity: last, Tool: c.st.tool, Subagents: subagents,
-				Working: c.st.working || c.st.tool != "" || subagents > 0,
+				Working: (c.st.working || c.st.tool != "" || subagents > 0) && now.Sub(last) < StaleWorking,
 			})
 		}
 	}
