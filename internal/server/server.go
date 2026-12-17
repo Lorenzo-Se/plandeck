@@ -260,7 +260,8 @@ func (s *Server) readSessions(all []entry) []session.Session {
 	return s.reader.Read(roots, time.Now())
 }
 
-// sessionsByLabel returns the live sessions per worktree label, newest activity first. Callers hold s.mu.
+// sessionsByLabel returns the live sessions per worktree label, newest activity first, their times in UTC with
+// milliseconds so every browser parses them. Callers hold s.mu.
 func (s *Server) sessionsByLabel() map[string][]roadmap.Session {
 	label := map[string]string{}
 	for _, e := range s.all {
@@ -272,7 +273,7 @@ func (s *Server) sessionsByLabel() map[string][]roadmap.Session {
 		if !ok {
 			continue
 		}
-		by[l] = append(by[l], roadmap.Session{ID: se.ID, Worktree: l, LastActivity: se.LastActivity, Tool: se.Tool, Subagents: se.Subagents})
+		by[l] = append(by[l], roadmap.Session{ID: se.ID, Worktree: l, LastActivity: se.LastActivity.UTC().Truncate(time.Millisecond), Tool: se.Tool, Subagents: se.Subagents})
 	}
 	return by
 }

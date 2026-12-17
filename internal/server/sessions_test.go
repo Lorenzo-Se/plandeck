@@ -1,11 +1,13 @@
 package server
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
+	"github.com/Lorenzo-Se/plandeck/internal/session"
 )
 
 var (
@@ -65,6 +67,9 @@ func TestLinkNewAndRunning(t *testing.T) {
 func TestLinkIgnoresInheritedRunning(t *testing.T) {
 	branches := []roadmap.Branch{{Label: "feature", Fork: withA(roadmap.Running), Tree: withA(roadmap.Running)}}
 	check(t, linked(roadmap.StateRunning, nil, withA(roadmap.Running), branches), "m1")
+	// the branch also edited the note: it has an origin, but without a status
+	origins := []roadmap.Origin{{Branch: "feature", Fields: []string{"note"}}}
+	check(t, linked(roadmap.StateRunning, origins, withA(roadmap.Running), branches), "m1")
 }
 
 func TestLinkOnlyRunningTasks(t *testing.T) {
@@ -75,4 +80,18 @@ func TestLinkNewestFirst(t *testing.T) {
 	branches := []roadmap.Branch{{Label: "feature", Fork: withA(roadmap.Open), Tree: withA(roadmap.Running)}}
 	origins := []roadmap.Origin{{Branch: "feature", Status: roadmap.Running}}
 	check(t, linked(roadmap.StateRunning, origins, withA(roadmap.Running), branches), "f1", "m1")
+}
+
+// A last activity taken from a log's modification time has nanoseconds and a local offset; the model sends it
+// as UTC with milliseconds, a form every browser's Date.parse reads.
+func TestSessionTimeIsPortable(t *testing.T) {
+	mod := time.Date(2026, 12, 17, 22, 0, 0, 123456789, time.FixedZone("CET", 3600))
+	s := &Server{all: []entry{{label: "main", path: "/r"}}, sessions: []session.Session{{ID: "s1", Root: "/r", LastActivity: mod}}}
+	data, err := json.Marshal(s.sessionsByLabel()["main"][0].LastActivity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(data); got != `"2026-12-17T21:00:00.123Z"` {
+		t.Fatalf("got %s", got)
+	}
 }
