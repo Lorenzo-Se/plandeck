@@ -1,0 +1,108 @@
+package session
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// lines joins log lines into a tail as Claude Code writes it: one JSON object per line.
+func lines(ls ...string) []byte {
+	return []byte(strings.Join(ls, "\n") + "\n")
+}
+
+func ts(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+func TestParseRunningTool(t *testing.T) {
+	st := parse(lines(
+		`{"type":"assistant","cwd":"/r/a","timestamp":"2026-12-17T10:00:00Z","message":{"content":[{"type":"tool_use","id":"a","name":"Bash","input":{"command":"ls"}}]}}`,
+		`{"type":"user","cwd":"/r/a","timestamp":"2026-12-17T10:00:01Z","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"x"}]}}`,
+		`{"type":"assistant","cwd":"/r/a/sub","timestamp":"2026-12-17T10:00:02Z","message":{"content":[{"type":"thinking"},{"type":"tool_use","id":"b","name":"Read"}]}}`,
+	))
+	if st.tool != "Read" || st.cwd != "/r/a/sub" || !st.last.Equal(ts("2026-12-17T10:00:02Z")) {
+		t.Fatalf("got %+v", st)
+	}
+}
+
+func TestParseNoOpenTool(t *testing.T) {
+	st := parse(lines(
+		`{"type":"assistant","cwd":"/r/a","timestamp":"2026-12-17T10:00:00Z","message":{"content":[{"type":"tool_use","id":"a","name":"Bash"},{"type":"tool_use","id":"b","name":"Grep"}]}}`,
+		`{"type":"user","cwd":"/r/a","timestamp":"2026-12-17T10:00:01Z","message":{"content":[{"type":"tool_result","tool_use_id":"b"},{"type":"tool_result","tool_use_id":"a"}]}}`,
+		`{"type":"assistant","cwd":"/r/a","timestamp":"2026-12-17T10:00:02Z","message":{"content":[{"type":"text","text":"done"}]}}`,
+	))
+	if st.tool != "" {
+		t.Fatalf("tool %q, want none", st.tool)
+	}
+}
+
+func TestParseOpenToolBeforeAnsweredOne(t *testing.T) {
+	st := parse(lines(
+		`{"type":"assistant","cwd":"/r/a","timestamp":"2026-12-17T10:00:00Z","message":{"content":[{"type":"tool_use","id":"a","name":"Agent"}]}}`,
+		`{"type":"assistant","cwd":"/r/a","timestamp":"2026-12-17T10:00:01Z","message":{"content":[{"type":"tool_use","id":"b","name":"Bash"}]}}`,
+		`{"type":"user","cwd":"/r/a","timestamp":"2026-12-17T10:00:02Z","message":{"content":[{"type":"tool_result","tool_use_id":"b"}]}}`,
+	))
+	if st.tool != "Agent" {
+		t.Fatalf("tool %q, want Agent", st.tool)
+	}
+}
+
+func TestParseSkipsBrokenLines(t *testing.T) {
+	st := parse([]byte(`ll,"cwd":"/x"}` + "\n" +
+		`{"type":"attachment","cwd":"/r/a","timestamp":"2026-12-17T10:00:00Z"}` + "\n" +
+		`not json` + "\n" +
+		`{"type":"user","cwd":"/r/a","timestamp":"2026-12-17T10:00:05Z","message":{"content":"hi"}}` + "\n" +
+		`{"type":"assi`))
+	if st.cwd != "/r/a" || !st.last.Equal(ts("2026-12-17T10:00:05Z")) {
+		t.Fatalf("got %+v", st)
+	}
+}
+
+func TestParseStringContent(t *testing.T) {
+	st := parse(lines(`{"type":"user","cwd":"/r/a","timestamp":"2026-12-17T10:00:00Z","message":{"content":"hello"}}`))
+	if st.cwd != "/r/a" || st.tool != "" {
+		t.Fatalf("got %+v", st)
+	}
+}
+
+func TestParseNoCwd(t *testing.T) {
+	st := parse(lines(
+		`{"type":"ai-title","aiTitle":"x","sessionId":"s"}`,
+		`{"type":"last-prompt","lastPrompt":"y","sessionId":"s"}`,
+	))
+	if st.cwd != "" || !st.last.IsZero() {
+		t.Fatalf("got %+v", st)
+	}
+}
+
+func TestRootOf(t *testing.T) {
+	cases := []struct {
+		cwd   string
+		roots []string
+		fold  bool
+		want  string
+		ok    bool
+	}{
+		{"/r/main/sub", []string{"/r/main"}, false, "/r/main", true},
+		{"/r/main/.claude/worktrees/x/y", []string{"/r/main", "/r/main/.claude/worktrees/x"}, false, "/r/main/.claude/worktrees/x", true},
+		{"/r/main/.claude/worktrees/x/y", []string{"/r/main/.claude/worktrees/x", "/r/main"}, false, "/r/main/.claude/worktrees/x", true},
+		{"/r/plandeck-old", []string{"/r/plandeck"}, false, "", false},
+		{"/r/main", []string{"/r/main"}, false, "/r/main", true},
+		{"/r/main/", []string{"/r/main"}, false, "/r/main", true},
+		{`C:\Users\Me\Repo\sub`, []string{`c:\users\me\repo`}, true, `c:\users\me\repo`, true},
+		{`C:\Users\Me\Repo2`, []string{`c:\users\me\repo`}, true, "", false},
+		{"/R/Main", []string{"/r/main"}, false, "", false},
+		{"", []string{"/r/main"}, false, "", false},
+	}
+	for _, c := range cases {
+		got, ok := rootOf(c.cwd, c.roots, c.fold)
+		if got != c.want || ok != c.ok {
+			t.Errorf("rootOf(%q, %q, %v) = %q, %v; want %q, %v", c.cwd, c.roots, c.fold, got, ok, c.want, c.ok)
+		}
+	}
+}
