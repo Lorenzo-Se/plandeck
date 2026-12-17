@@ -1,0 +1,146 @@
+package session
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+var now = time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+
+// write creates path with content and the given modification time, creating its folders.
+func write(t *testing.T, path string, content []byte, mod time.Time) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, mod, mod); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// entry is a log line of type user in cwd at t.
+func entry(cwd string, t time.Time) string {
+	return fmt.Sprintf(`{"type":"user","cwd":%q,"timestamp":%q,"message":{"content":"x"}}`, cwd, t.Format(time.RFC3339))
+}
+
+func TestReadAssignsSessionsToRoots(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "-r-a", "s1.jsonl"), lines(entry("/r/a/sub", now.Add(-time.Hour))), now.Add(-time.Hour))
+	write(t, filepath.Join(dir, "-r-b", "s2.jsonl"), lines(
+		entry("/r/b", now.Add(-time.Minute)),
+		`{"type":"assistant","cwd":"/r/b","timestamp":"`+now.Add(-time.Minute).Format(time.RFC3339)+`","message":{"content":[{"type":"tool_use","id":"t","name":"Edit"}]}}`,
+	), now.Add(-time.Minute))
+	write(t, filepath.Join(dir, "-r-b", "notes.txt"), []byte("x"), now)
+	got := Read(dir, []string{"/r/a", "/r/b"}, now)
+	want := []Session{
+		{ID: "s2", Root: "/r/b", LastActivity: now.Add(-time.Minute), Tool: "Edit"},
+		{ID: "s1", Root: "/r/a", LastActivity: now.Add(-time.Hour)},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestReadSkipsOldLogs(t *testing.T) {
+	dir := t.TempDir()
+	old := now.Add(-3 * time.Hour)
+	write(t, filepath.Join(dir, "-r-a", "s1.jsonl"), lines(entry("/r/a", old)), old)
+	if got := Read(dir, []string{"/r/a"}, now); len(got) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestReadSkipsForeignCwd(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "-elsewhere", "s1.jsonl"), lines(entry("/elsewhere", now)), now)
+	write(t, filepath.Join(dir, "-r-a", "s2.jsonl"), lines(`{"type":"ai-title","aiTitle":"x"}`), now)
+	if got := Read(dir, []string{"/r/a"}, now); len(got) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestReadOnlyTail(t *testing.T) {
+	dir := t.TempDir()
+	var b strings.Builder
+	// a tool call at the start that never gets a result: seen only when the whole file is read
+	b.WriteString(`{"type":"assistant","cwd":"/r/a","timestamp":"2026-12-17T11:00:00Z","message":{"content":[{"type":"tool_use","id":"t","name":"Bash"}]}}` + "\n")
+	pad := `{"type":"attachment","pad":"` + strings.Repeat("x", 1000) + `"}` + "\n"
+	for b.Len() < TailBytes+len(pad) {
+		b.WriteString(pad)
+	}
+	b.WriteString(entry("/r/a", now.Add(-time.Minute)) + "\n")
+	write(t, filepath.Join(dir, "-r-a", "s1.jsonl"), []byte(b.String()), now)
+	got := Read(dir, []string{"/r/a"}, now)
+	if len(got) != 1 || got[0].Tool != "" || !got[0].LastActivity.Equal(now.Add(-time.Minute)) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestReadCountsRunningSubagents(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "-r-a", "s1.jsonl"), lines(entry("/r/a", now)), now)
+	sub := filepath.Join(dir, "-r-a", "s1", "subagents")
+	old := now.Add(-3 * time.Hour)
+	write(t, filepath.Join(sub, "agent-a.jsonl"), lines(entry("/r/a", now)), now)
+	write(t, filepath.Join(sub, "agent-a.meta.json"), []byte(`{"agentType":"x","finished":false}`), now)
+	write(t, filepath.Join(sub, "agent-b.jsonl"), lines(entry("/r/a", now)), now)
+	write(t, filepath.Join(sub, "agent-b.meta.json"), []byte(`{"finished":true}`), now)
+	write(t, filepath.Join(sub, "agent-c.jsonl"), lines(entry("/r/a", now)), now)
+	write(t, filepath.Join(sub, "agent-d.jsonl"), lines(entry("/r/a", old)), old)
+	write(t, filepath.Join(sub, "agent-d.meta.json"), []byte(`{"finished":false}`), old)
+	got := Read(dir, []string{"/r/a"}, now)
+	if len(got) != 1 || got[0].Subagents != 2 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestReadResolvesSymlinkedCwd(t *testing.T) {
+	tmp := t.TempDir()
+	real := filepath.Join(tmp, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(tmp, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("symlinks not available:", err)
+	}
+	root, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(tmp, "projects")
+	write(t, filepath.Join(dir, "-link", "s1.jsonl"), lines(entry(link, now)), now)
+	got := Read(dir, []string{root}, now)
+	if len(got) != 1 || got[0].Root != root {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestReadMissingDir(t *testing.T) {
+	if got := Read(filepath.Join(t.TempDir(), "missing"), []string{"/r/a"}, now); got != nil {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestProjectsDir(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	if got, err := ProjectsDir(); err != nil || got != filepath.Join(cfg, "projects") {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	home := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if got, err := ProjectsDir(); err != nil || got != filepath.Join(home, ".claude", "projects") {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
