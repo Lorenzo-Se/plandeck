@@ -38,8 +38,9 @@ type Server struct {
 	repo     repo            // the git repository of the base; zero outside git
 	trees    []*tree         // the other worktrees that have the roadmap, in git's order
 	all      []entry         // every worktree, base first, with its changed files
-	sessions *session.Reader // Claude Code session logs; nil when their folder is unknown
-	active   map[string]int  // worktree root → active Claude Code sessions in it
+	logs     string          // folder of the Claude Code session logs; "" when unknown
+	sessions *session.Reader // reads logs; nil when logs is ""
+	active   map[string]int  // worktree root → active Claude Code sessions in it; nil when logs is missing: no drift check
 	polls    int
 	subs     map[chan []byte]*sub
 }
@@ -90,7 +91,7 @@ const listEvery = 4
 func New(path, display string) *Server {
 	s := &Server{path: path, display: display, problems: []string{}, subs: map[chan []byte]*sub{}}
 	if dir, err := session.ProjectsDir(); err == nil {
-		s.sessions = session.NewReader(dir)
+		s.logs, s.sessions = dir, session.NewReader(dir)
 	}
 	s.poll(true)
 	return s
@@ -249,11 +250,18 @@ func (s *Server) listTrees(refresh bool) (repo, []*tree, []entry) {
 	return rp, trees, all
 }
 
-// readSessions counts the active Claude Code sessions per worktree root. Only poll calls it: the Reader is not
-// safe for concurrent use.
+// readSessions counts the active Claude Code sessions per worktree root; nil when the log folder is unknown or
+// missing (Claude Code not used here), so nothing is checked. Only poll calls it: the Reader is not safe for
+// concurrent use.
 func (s *Server) readSessions(all []entry) map[string]int {
+	if s.sessions == nil {
+		return nil
+	}
+	if info, err := os.Stat(s.logs); err != nil || !info.IsDir() {
+		return nil
+	}
 	active := map[string]int{}
-	if s.sessions == nil || len(all) == 0 {
+	if len(all) == 0 {
 		return active
 	}
 	roots := make([]string, len(all))
@@ -329,7 +337,9 @@ func (s *Server) model(exclude map[string]bool) []byte {
 	m.Problems = s.problems
 	m.Worktrees = infos
 	m.Notices = append(m.Notices, notices...)
-	m.Notices = append(m.Notices, drift.Notices(m.Tasks, s.driftWorktrees(inView))...)
+	if s.active != nil {
+		m.Notices = append(m.Notices, drift.Notices(m.Tasks, s.driftWorktrees(inView))...)
+	}
 	data, err := json.Marshal(m)
 	if err != nil {
 		panic(err) // the model holds only strings, ints and bools

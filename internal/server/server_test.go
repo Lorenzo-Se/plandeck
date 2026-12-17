@@ -316,7 +316,11 @@ func gitRepo(t *testing.T) (path string, add func(branch string) string, git fun
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir()) // no session logs unless a test writes them with active
+	claude := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claude) // no session logs unless a test writes them with active
+	if err := os.Mkdir(filepath.Join(claude, "projects"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	tmp := t.TempDir()
 	base := filepath.Join(tmp, "main")
 	git = func(args ...string) {
@@ -566,4 +570,16 @@ func TestEventsDrift(t *testing.T) {
 	await(t, next, notices())
 	active(t, filepath.Dir(filepath.Dir(path)))
 	await(t, next, notices("A Claude Code session works in main, but no task is running there"))
+}
+
+func TestEventsNoDriftWithoutSessionLogs(t *testing.T) {
+	path, add, _ := gitRepo(t)
+	if err := os.Remove(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, add("feature"), setA("running"))
+	m := await(t, serve(t, path, ""), func(m roadmap.Model) bool { return task(m, "a").Status == roadmap.Running })
+	if len(m.Notices) != 0 {
+		t.Fatalf("notices without Claude Code session logs: %q", m.Notices)
+	}
 }
