@@ -336,6 +336,7 @@ func (s *Server) model(exclude map[string]bool) []byte {
 		branches = append(branches, roadmap.Branch{Label: t.label, Fork: t.fork, Tree: t.last})
 	}
 	m := roadmap.Merge(s.repo.label, s.base, branches).Model()
+	link(m.Tasks, s.base, s.repo.label, branches, sessions)
 	m.Problems = s.problems
 	m.Worktrees = infos
 	m.Notices = append(m.Notices, notices...)

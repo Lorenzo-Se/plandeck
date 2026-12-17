@@ -605,3 +605,26 @@ func TestEventsNoSessionsWithoutProjects(t *testing.T) {
 		}
 	}
 }
+
+func TestEventsSessionsOnRunningTask(t *testing.T) {
+	path, add, _ := gitRepo(t)
+	wt := add("feature")
+	write(t, wt, setA("running"))
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	sessionLog(t, config, "f1", filepath.Dir(filepath.Dir(wt)), "")
+	m := await(t, serve(t, path, ""), func(m roadmap.Model) bool { return task(m, "a").Status == roadmap.Running })
+	if got := sessionIDs(task(m, "a").Sessions); !reflect.DeepEqual(got, []string{"f1@feature:"}) {
+		t.Fatalf("a sessions %q", got)
+	}
+	if got := task(m, "b").Sessions; got == nil || len(got) != 0 {
+		t.Fatalf("b sessions %#v", got)
+	}
+	m = await(t, serve(t, path, "?exclude=feature"), func(m roadmap.Model) bool { return len(m.Worktrees) == 2 })
+	if got := task(m, "a").Sessions; task(m, "a").Status != roadmap.Open || len(got) != 0 {
+		t.Fatalf("excluded: a %s, sessions %#v", task(m, "a").Status, got)
+	}
+	if got := sessionIDs(m.Worktrees[1].Sessions); !reflect.DeepEqual(got, []string{"f1@feature:"}) {
+		t.Fatalf("excluded worktree sessions %q", got)
+	}
+}
