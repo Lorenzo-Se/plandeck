@@ -26,6 +26,14 @@ export function isWorking(s: Session): boolean {
   return s.working
 }
 
+// anyWorking tells whether one of sessions works; a task or card is tinted then, so it shows from afar.
+export function anyWorking(sessions: Session[]): boolean {
+  return sessions.some(isWorking)
+}
+
+// working is the tint of a task node or card one of whose sessions works.
+export const workingTint = "bg-blue-100/80 dark:bg-blue-950/50"
+
 // count words how many sessions there are and how many of them work: "2 sessions, 1 working".
 function count(sessions: Session[]): string {
   const working = sessions.filter(isWorking).length
@@ -33,25 +41,25 @@ function count(sessions: Session[]): string {
 }
 
 // SessionRing draws a ring around its child (a task's state dot) when sessions work on it: a full grey ring while they
-// wait, a violet arc that turns like a loading ring while one of them works. Without sessions it is just the child.
+// wait, a blue arc that turns like a loading ring while one of them works (blue: sessions only sit on running tasks). Without sessions it is just the child.
 // The ring takes no layout room, so a dot keeps its place whether a ring is drawn or not.
 export function SessionRing({ sessions, children }: { sessions: Session[]; children: ReactNode }) {
   if (sessions.length === 0) return children
-  const working = sessions.some(isWorking)
+  const working = anyWorking(sessions)
   return (
-    <span className="relative -m-[3px] inline-flex size-3.5 shrink-0 items-center justify-center" title={count(sessions)}>
-      <svg aria-hidden viewBox="0 0 14 14" className="absolute inset-0 size-3.5">
-        <circle cx={7} cy={7} r={6} fill="none" strokeWidth={1.5} className="stroke-neutral-300 dark:stroke-neutral-600" />
+    <span className="relative -m-1 inline-flex size-4 shrink-0 items-center justify-center" title={count(sessions)}>
+      <svg aria-hidden viewBox="0 0 16 16" className="absolute inset-0 size-4">
+        <circle cx={8} cy={8} r={7} fill="none" strokeWidth={2} className="stroke-neutral-300 dark:stroke-neutral-600" />
         {working && (
           <circle
-            cx={7}
-            cy={7}
-            r={6}
+            cx={8}
+            cy={8}
+            r={7}
             fill="none"
-            strokeWidth={1.5}
+            strokeWidth={2}
             strokeLinecap="round"
-            // a third of the ring turns; with reduced motion the whole ring is violet and still
-            className="origin-center animate-spin stroke-violet-500 [animation-duration:1.1s] [stroke-dasharray:12_26] motion-reduce:animate-none motion-reduce:[stroke-dasharray:none]"
+            // a third of the ring turns; with reduced motion the whole ring is blue and still
+            className="origin-center animate-spin stroke-blue-500 [animation-duration:1.1s] [stroke-dasharray:14_30] motion-reduce:animate-none motion-reduce:[stroke-dasharray:none]"
           />
         )}
       </svg>
@@ -60,11 +68,11 @@ export function SessionRing({ sessions, children }: { sessions: Session[]; child
   )
 }
 
-// SessionMark is the mark of one session or a group of them: the ring around a small dot, violet while working.
+// SessionMark is the mark of one session or a group of them: the ring around a small dot, blue while working.
 export function SessionMark({ sessions }: { sessions: Session[] }) {
   return (
     <SessionRing sessions={sessions}>
-      <span aria-hidden className={cn("size-1.5 rounded-full", sessions.some(isWorking) ? "bg-violet-500" : "bg-neutral-400 dark:bg-neutral-500")} />
+      <span aria-hidden className={cn("size-1.5 rounded-full", anyWorking(sessions) ? "bg-blue-500" : "bg-neutral-400 dark:bg-neutral-500")} />
     </SessionRing>
   )
 }

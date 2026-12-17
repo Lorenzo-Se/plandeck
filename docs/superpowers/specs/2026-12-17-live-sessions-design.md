@@ -100,3 +100,8 @@ in each session line, grey and complete while they wait, a violet arc turning li
 Violet because every other colour has a meaning (blue running, green ready, grey done and waiting, orange critical
 path). No moving border, no animated edges, no session count in the node (tooltip and detail have it). Reduced
 motion: the ring is still, violet while working.
+
+Second revision: blue instead of violet (sessions only sit on running tasks, whose dot is blue, so the ring reads as
+"running, and someone works on it right now"), a slightly larger ring with a 2 px stroke, and, while a session works,
+a light blue tint on the graph node and the board card, still, so it shows from afar. The border stays as it is, so
+the orange critical path keeps its meaning.
