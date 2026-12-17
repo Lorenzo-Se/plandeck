@@ -58,6 +58,16 @@ func TestReadSkipsOldLogs(t *testing.T) {
 	}
 }
 
+// Claude Code appends lines without a timestamp (api-request-route, tools-used) to the log of a session idle
+// for days, so a fresh modification time alone does not make it live.
+func TestReadSkipsIdleLogWithFreshMetadata(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "-r-a", "s1.jsonl"), lines(entry("/r/a", now.Add(-34*time.Hour)), `{"type":"api-request-route","sessionId":"s1"}`), now)
+	if got := NewReader(dir).Read([]string{"/r/a"}, now); len(got) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestReadSkipsForeignCwd(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "-elsewhere", "s1.jsonl"), lines(entry("/elsewhere", now)), now)

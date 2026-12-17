@@ -58,8 +58,9 @@ func NewReader(projectsDir string) *Reader {
 	return &Reader{dir: projectsDir}
 }
 
-// Read returns the sessions whose log was modified within Window before now and whose working directory
-// lies in one of roots, newest activity first. A folder, log or sub-agent that cannot be read is left out.
+// Read returns the sessions whose log was modified within Window before now, whose newest timestamp (if the
+// tail has one) lies in that window too, and whose working directory lies in one of roots, newest activity
+// first. A folder, log or sub-agent that cannot be read is left out.
 func (r *Reader) Read(roots []string, now time.Time) []Session {
 	next := map[string]cached{}
 	defer func() { r.cache = next }()
@@ -108,6 +109,8 @@ func (r *Reader) Read(roots []string, now time.Time) []Session {
 			last := c.st.last
 			if last.IsZero() {
 				last = info.ModTime()
+			} else if !last.After(since) {
+				continue // idle: only lines without a timestamp were written since
 			}
 			sessions = append(sessions, Session{
 				ID: id, Root: root, LastActivity: last, Tool: c.st.tool,
