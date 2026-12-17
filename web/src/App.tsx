@@ -64,7 +64,7 @@ export default function App() {
             </SelectContent>
           </Select>
           <Branches
-            worktrees={model.worktrees.map((w) => ({ ...w, included: !excluded.includes(w.label) }))} // checked at once, before the new stream answers
+            worktrees={model.worktrees.map((w) => ({ ...w, included: w.roadmap && !excluded.includes(w.label) }))} // checked at once, before the new stream answers
             onToggle={(label, include) => setExcluded(include ? excluded.filter((l) => l !== label) : [...excluded, label])}
           />
           {tab === "graph" && (

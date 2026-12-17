@@ -2,34 +2,82 @@ import { GitBranch } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import type { WorktreeInfo } from "./model"
+import type { FileChange, WorktreeInfo } from "./model"
 
-// Branches chooses which other worktrees the view includes; onToggle gets a label and whether to include it.
+const shown = 5 // files listed per worktree
+
+const letter: Record<FileChange["status"], string> = { modified: "M", added: "A", deleted: "D", renamed: "R", untracked: "?" }
+
+// Branches lists every worktree with its changed files and chooses which worktrees' roadmaps the view
+// includes; onToggle gets a label and whether to include it.
 export function Branches({ worktrees, onToggle }: { worktrees: WorktreeInfo[]; onToggle: (label: string, include: boolean) => void }) {
   if (worktrees.length === 0) return null
-  const included = worktrees.filter((w) => w.included).length
+  const withRoadmap = worktrees.filter((w) => w.roadmap)
+  const included = withRoadmap.filter((w) => w.included).length
   return (
     <Popover>
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm">
           <GitBranch />
           Branches
-          <span className="text-muted-foreground tabular-nums">
-            {included}/{worktrees.length}
-          </span>
+          {withRoadmap.length > 0 && (
+            <span className="text-muted-foreground tabular-nums">
+              {included}/{withRoadmap.length}
+            </span>
+          )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 p-2">
-        <p className="text-muted-foreground px-2 pt-1 pb-2 text-xs">Include the roadmap of these worktrees</p>
+      <PopoverContent align="start" className="max-h-[70vh] w-80 overflow-y-auto p-2">
+        <p className="text-muted-foreground px-2 pt-1 pb-2 text-xs">Changed files per worktree. Check one to include its roadmap.</p>
         {worktrees.map((w) => (
-          <label key={w.label} className="hover:bg-accent flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm">
-            <Checkbox checked={w.included} onCheckedChange={(v) => onToggle(w.label, v === true)} />
-            <span className="min-w-0 truncate font-mono text-xs" title={w.label}>
-              {w.label}
-            </span>
-          </label>
+          <Row key={w.label} worktree={w} onToggle={onToggle} />
         ))}
       </PopoverContent>
     </Popover>
   )
+}
+
+function Row({ worktree: w, onToggle }: { worktree: WorktreeInfo; onToggle: (label: string, include: boolean) => void }) {
+  const rest = w.files.length - shown + w.more
+  return (
+    <div className="rounded-md px-2 py-1.5">
+      <label className={w.roadmap ? "flex cursor-pointer items-center gap-2 text-sm" : "flex items-center gap-2 text-sm"}>
+        {w.roadmap ? (
+          <Checkbox checked={w.included} onCheckedChange={(v) => onToggle(w.label, v === true)} />
+        ) : (
+          <span aria-hidden className="size-4 shrink-0" />
+        )}
+        <span className="min-w-0 truncate font-mono text-xs" title={w.label}>
+          {w.label}
+        </span>
+        {w.base && <span className="text-muted-foreground text-xs">(this)</span>}
+        <span className="text-muted-foreground ml-auto shrink-0 text-xs tabular-nums">{summary(w)}</span>
+      </label>
+      {w.files.length > 0 && (
+        <ul className="text-muted-foreground mt-1 ml-6 flex flex-col gap-0.5 font-mono text-xs">
+          {w.files.slice(0, shown).map((f) => (
+            <li key={f.path} className="flex min-w-0 gap-1.5" title={f.path}>
+              <span className="w-2 shrink-0">{letter[f.status]}</span>
+              <span className="truncate">{f.path}</span>
+            </li>
+          ))}
+          {rest > 0 && <li className="font-sans">+ {rest} more</li>}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+// summary words a worktree's changes: "clean" or "3 files · +120 −30" (lines only where git counted them).
+function summary(w: WorktreeInfo): string {
+  const n = w.files.length + w.more
+  if (n === 0) return "clean"
+  let added = 0
+  let deleted = 0
+  for (const f of w.files) {
+    if (f.added > 0) added += f.added
+    if (f.deleted > 0) deleted += f.deleted
+  }
+  const lines = added + deleted > 0 ? ` · +${added} −${deleted}` : ""
+  return `${n} ${n === 1 ? "file" : "files"}${lines}`
 }
