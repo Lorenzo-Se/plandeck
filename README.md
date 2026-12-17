@@ -47,7 +47,7 @@ plandeck next     # lists what can start now
 - **Worktrees**: in a git repository, the view also shows what the other worktrees changed in their copy of the roadmap, uncommitted changes included. This covers status, new and removed tasks, titles, notes, groups and dependencies.
   - Only what a branch changed since it split off counts, so an old worktree does not bring back tasks deleted since.
   - A changed task names its branch ("running in offline-mode").
-  - **Branches** in the header chooses which worktrees to include.
+  - **Branches** in the header lists every worktree with its changed files (git status, refreshed every 2 s) and chooses which worktrees' roadmaps to include.
   - Conflicts between branches, and worktrees whose file is invalid, appear as notices above the view.
 - **Everywhere**: click a task to highlight what it builds on and what waits for it, and to see its note and plan. Press Esc to clear. Graph, board and switches update on every save and are remembered per project.
 
@@ -97,7 +97,7 @@ A task is **ready** when it is open and everything in `needs` and `after` is don
 
 `next`, `check` and `serve` use `docs/roadmap.toml` in the current folder or the nearest parent. `next` and `check` read only that file, never the other worktrees.
 
-`serve` listens on `127.0.0.1` only. Its port comes from the project's path (20000–29999), so the browser keeps your settings per project. If that port is taken, it uses a free one.
+`serve` listens on `127.0.0.1` only and answers only requests addressed to `127.0.0.1` or `localhost`. Its port comes from the project's path (20000–29999), so the browser keeps your settings per project. If that port is taken, it uses a free one.
 
 ## For coding agents
 

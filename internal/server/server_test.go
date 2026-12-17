@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
+	"github.com/Lorenzo-Se/plandeck/internal/worktree"
 )
 
 func gardenshare(t *testing.T) string {
@@ -341,6 +343,24 @@ func gitRepo(t *testing.T) (path string, add func(branch string) string, git fun
 	return path, add, git
 }
 
+// labels returns the labels of the model's worktrees.
+func labels(m roadmap.Model) []string {
+	l := []string{}
+	for _, w := range m.Worktrees {
+		l = append(l, w.Label)
+	}
+	return l
+}
+
+// changed words files as "status path".
+func changed(files []worktree.FileChange) []string {
+	l := []string{}
+	for _, f := range files {
+		l = append(l, f.Status+" "+f.Path)
+	}
+	return l
+}
+
 // await returns the first event for which ok holds.
 func await(t *testing.T, next func() roadmap.Model, ok func(roadmap.Model) bool) roadmap.Model {
 	t.Helper()
@@ -358,16 +378,23 @@ func TestEventsMergeWorktree(t *testing.T) {
 	if got := task(m, "a").Origins; !reflect.DeepEqual(got, []roadmap.Origin{{Branch: "feature", Status: roadmap.Running, Fields: []string{}}}) {
 		t.Fatalf("origins %+v", got)
 	}
-	if !reflect.DeepEqual(m.Worktrees, []roadmap.WorktreeInfo{{Label: "feature", Included: true}}) || len(m.Notices) != 0 {
+	if len(m.Worktrees) != 2 || len(m.Notices) != 0 {
 		t.Fatalf("worktrees %+v, notices %q", m.Worktrees, m.Notices)
+	}
+	b, f := m.Worktrees[0], m.Worktrees[1]
+	if b.Label != "main" || !b.Base || b.Roadmap || b.Included || b.Files == nil || len(b.Files) != 0 || b.More != 0 {
+		t.Fatalf("base %+v", b)
+	}
+	if f.Label != "feature" || f.Base || !f.Roadmap || !f.Included || !reflect.DeepEqual(changed(f.Files), []string{"modified docs/roadmap.toml"}) {
+		t.Fatalf("feature %+v", f)
 	}
 }
 
 func TestEventsExclude(t *testing.T) {
 	path, add, _ := gitRepo(t)
 	write(t, add("feature"), setA("running"))
-	m := await(t, serve(t, path, "?exclude=feature&exclude=gone"), func(m roadmap.Model) bool { return len(m.Worktrees) > 0 })
-	if task(m, "a").Status != roadmap.Open || !reflect.DeepEqual(m.Worktrees, []roadmap.WorktreeInfo{{Label: "feature", Included: false}}) {
+	m := await(t, serve(t, path, "?exclude=feature&exclude=gone"), func(m roadmap.Model) bool { return len(m.Worktrees) > 1 })
+	if f := m.Worktrees[1]; task(m, "a").Status != roadmap.Open || f.Label != "feature" || !f.Roadmap || f.Included {
 		t.Fatalf("a %s, worktrees %+v", task(m, "a").Status, m.Worktrees)
 	}
 }
@@ -375,7 +402,7 @@ func TestEventsExclude(t *testing.T) {
 func TestEventsNewWorktreeAppears(t *testing.T) {
 	path, add, _ := gitRepo(t)
 	next := serve(t, path, "")
-	if m := next(); len(m.Worktrees) != 0 {
+	if m := next(); !reflect.DeepEqual(labels(m), []string{"main"}) {
 		t.Fatalf("worktrees %+v", m.Worktrees)
 	}
 	write(t, add("feature"), setA("done"))
@@ -393,7 +420,7 @@ func TestEventsWorktreeRemoved(t *testing.T) {
 		if len(m.Notices) > 0 {
 			t.Fatalf("notices while the worktree goes away: %q", m.Notices)
 		}
-		return len(m.Worktrees) == 0
+		return reflect.DeepEqual(labels(m), []string{"main"})
 	})
 	if task(m, "a").Status != roadmap.Open || len(m.Notices) != 0 {
 		t.Fatalf("a %s, notices %q", task(m, "a").Status, m.Notices)
@@ -411,5 +438,94 @@ func TestEventsBrokenWorktreeKeepsLastValid(t *testing.T) {
 	if task(m, "a").Status != roadmap.Running || len(m.Notices) != 1 ||
 		!strings.HasPrefix(m.Notices[0], "feature: docs/roadmap.toml:") || !strings.HasSuffix(m.Notices[0], "(showing its last valid state)") {
 		t.Fatalf("a %s, notices %q", task(m, "a").Status, m.Notices)
+	}
+}
+
+func TestEventsWorktreeWithoutRoadmap(t *testing.T) {
+	path, add, _ := gitRepo(t)
+	wt := add("feature")
+	if err := os.Remove(wt); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(filepath.Dir(wt)), "x.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := await(t, serve(t, path, ""), func(m roadmap.Model) bool { return len(m.Worktrees) == 2 })
+	f := m.Worktrees[1]
+	if f.Label != "feature" || f.Roadmap || f.Included || !reflect.DeepEqual(changed(f.Files), []string{"deleted docs/roadmap.toml", "untracked x.txt"}) {
+		t.Fatalf("feature %+v", f)
+	}
+	if task(m, "a").Status != roadmap.Open || len(m.Notices) != 0 {
+		t.Fatalf("a %s, notices %q", task(m, "a").Status, m.Notices)
+	}
+}
+
+func TestEventsFilesCapped(t *testing.T) {
+	path, _, _ := gitRepo(t)
+	base := filepath.Dir(filepath.Dir(path))
+	for i := range 105 {
+		if err := os.WriteFile(filepath.Join(base, fmt.Sprintf("f%03d.txt", i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := serve(t, path, "")()
+	if len(m.Worktrees) != 1 || len(m.Worktrees[0].Files) != 100 || m.Worktrees[0].More != 5 {
+		t.Fatalf("worktrees %d, files %d, more %d", len(m.Worktrees), len(m.Worktrees[0].Files), m.Worktrees[0].More)
+	}
+}
+
+// A page on another site whose name resolves to 127.0.0.1 (DNS rebinding) must not read the model.
+func TestRejectsForeignHost(t *testing.T) {
+	path, _ := start(t, small)
+	ts := httptest.NewServer(New(path, "docs/roadmap.toml").Handler())
+	t.Cleanup(ts.Close)
+	for host, want := range map[string]int{"evil.example": http.StatusForbidden, "evil.example:80": http.StatusForbidden, "localhost:1": http.StatusOK, "[::1]:1": http.StatusOK} {
+		req, err := http.NewRequest("GET", ts.URL+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = host
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("host %q: status %d, want %d", host, resp.StatusCode, want)
+		}
+	}
+}
+
+// A roadmap file that stays missing forces a list on every poll; the changed files are still read only on
+// the regular list cadence, so git does not run for every worktree twice a second.
+func TestChangesOnlyOnRegularList(t *testing.T) {
+	path, add, _ := gitRepo(t)
+	wt := add("feature")
+	write(t, wt, small)
+	s := New(path, "docs/roadmap.toml")
+	if err := os.Remove(wt); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Dir(filepath.Dir(path))
+	if err := os.WriteFile(filepath.Join(base, "x.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := func() []string {
+		var m roadmap.Model
+		s.mu.Lock()
+		err := json.Unmarshal(s.model(nil), &m)
+		s.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changed(m.Worktrees[0].Files)
+	}
+	s.poll(false)
+	if got := files(); len(got) != 0 {
+		t.Fatalf("forced list read changes: %q", got)
+	}
+	s.poll(true)
+	if got := files(); !reflect.DeepEqual(got, []string{"untracked x.txt"}) {
+		t.Fatalf("regular list: %q", got)
 	}
 }

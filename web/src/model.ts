@@ -8,11 +8,26 @@ export type Model = {
   tasks: TaskView[] // file order
   edges: Edge[]
   problems: string[]
-  worktrees: WorktreeInfo[] // the other worktrees of the repository, for the branch choice
+  worktrees: WorktreeInfo[] // every worktree of the repository, base first, with its changed files
   notices: string[] // conflicts, left-out branches and worktree problems; the view is still current
 }
 
-export type WorktreeInfo = { label: string; included: boolean }
+// WorktreeInfo is one worktree: its changed files and, for one with a roadmap, whether the view includes it.
+export type WorktreeInfo = {
+  label: string
+  base: boolean // the worktree serve runs in
+  roadmap: boolean // has the roadmap file, so the view can include it; false for the base
+  included: boolean
+  files: FileChange[] // at most 100
+  more: number // changed files beyond files
+}
+
+export type FileChange = {
+  path: string
+  status: "modified" | "added" | "deleted" | "renamed" | "untracked"
+  added: number // lines; -1 when unknown
+  deleted: number
+}
 
 // Origin tells how one branch changed a task.
 export type Origin = { branch: string; new?: boolean; status?: Status; fields: string[] }

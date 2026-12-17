@@ -59,6 +59,26 @@ func TestParsePorcelain(t *testing.T) {
 	}
 }
 
+func TestParseUniqueLabels(t *testing.T) {
+	labels := func(out string) []string {
+		var l []string
+		for _, wt := range parse(out) {
+			l = append(l, wt.Label)
+		}
+		return l
+	}
+	out := "worktree /w/a/plandeck\nHEAD a\ndetached\n\n" +
+		"worktree /w/b/plandeck\nHEAD b\ndetached\n\n" +
+		"worktree /r/plandeck\nHEAD c\nbranch refs/heads/plandeck\n"
+	if got, want := labels(out), []string{"a/plandeck", "b/plandeck", "plandeck"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	out = "worktree /x/a/p\nHEAD a\ndetached\n\nworktree /y/a/p\nHEAD b\ndetached\n"
+	if got, want := labels(out), []string{"x/a/p", "y/a/p"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestListFindsBase(t *testing.T) {
 	main, _ := repo(t)
 	wts, base, err := List(filepath.Join(main, "docs"))

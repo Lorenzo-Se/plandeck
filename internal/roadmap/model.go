@@ -1,6 +1,10 @@
 package roadmap
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/Lorenzo-Se/plandeck/internal/worktree"
+)
 
 // State is computed from a task's status and its dependencies.
 type State string
@@ -18,15 +22,23 @@ type Model struct {
 	Tasks     []TaskView     `json:"tasks"` // file order
 	Edges     []Edge         `json:"edges"`
 	Problems  []string       `json:"problems"`  // filled by the server
-	Worktrees []WorktreeInfo `json:"worktrees"` // filled by the server
+	Worktrees []WorktreeInfo `json:"worktrees"` // filled by the server: every worktree, base first
 	Notices   []string       `json:"notices"`   // conflicts, left-out branches and worktree problems; the view stays current
 }
 
-// WorktreeInfo is a worktree the view can include or leave out.
+// WorktreeInfo is one worktree of the repository: its changed files and, for one with a roadmap, whether the
+// view includes it.
 type WorktreeInfo struct {
-	Label    string `json:"label"`
-	Included bool   `json:"included"`
+	Label    string                `json:"label"`
+	Base     bool                  `json:"base"`     // the worktree serve runs in
+	Roadmap  bool                  `json:"roadmap"`  // has the roadmap file, so the view can include it; false for the base
+	Included bool                  `json:"included"` // Roadmap and not excluded
+	Files    []worktree.FileChange `json:"files"`    // at most MaxFiles, never nil
+	More     int                   `json:"more"`     // changed files beyond Files
 }
+
+// MaxFiles is the most changed files a WorktreeInfo lists.
+const MaxFiles = 100
 
 type GroupInfo struct {
 	Name string    `json:"name"`

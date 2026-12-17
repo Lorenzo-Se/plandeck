@@ -56,6 +56,7 @@ func Show(dir, rev, path string) (data []byte, ok bool, err error) {
 // parse reads the output of git worktree list --porcelain: blocks separated by blank lines.
 func parse(out string) []Worktree {
 	var wts []Worktree
+	var detached []bool
 	for block := range strings.SplitSeq(strings.ReplaceAll(out, "\r\n", "\n"), "\n\n") {
 		var wt Worktree
 		skip := false
@@ -75,12 +76,36 @@ func parse(out string) []Worktree {
 		if skip || wt.Path == "" {
 			continue
 		}
+		detached = append(detached, wt.Label == "")
 		if wt.Label == "" {
 			wt.Label = filepath.Base(wt.Path)
 		}
 		wts = append(wts, wt)
 	}
+	unique(wts, detached)
 	return wts
+}
+
+// unique makes labels differ: a detached worktree whose label occurs more than once takes one more parent
+// folder per round (milky-haven/plandeck) until the labels differ or its path has no parent left.
+func unique(wts []Worktree, detached []bool) {
+	depth := make([]int, len(wts))
+	for changed := true; changed; {
+		changed = false
+		count := map[string]int{}
+		for _, wt := range wts {
+			count[wt.Label]++
+		}
+		for i := range wts {
+			parts := strings.FieldsFunc(filepath.ToSlash(wts[i].Path), func(r rune) bool { return r == '/' })
+			if !detached[i] || count[wts[i].Label] < 2 || depth[i]+1 >= len(parts) {
+				continue
+			}
+			depth[i]++
+			wts[i].Label = strings.Join(parts[len(parts)-1-depth[i]:], "/")
+			changed = true
+		}
+	}
 }
 
 func resolve(path string) string {
