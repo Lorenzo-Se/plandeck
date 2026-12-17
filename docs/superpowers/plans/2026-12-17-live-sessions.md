@@ -150,3 +150,33 @@
 - [ ] **Step 5: Look at it.** From the main checkout (`/Volumes/Projekte/lse/coding-projects/plandeck`, which has `docs/roadmap.toml` with A.2 running) run this worktree's binary `serve` in the background, open the printed URL with Playwright. Expected: this session appears under the `placid-drift` worktree in the Branches popover; the toggle "Sessions" off removes every session line, dot and count, and survives a reload. Screenshot board and popover in light mode; stop the server by its process id.
 
 - [ ] **Step 6: Commit** — `git commit -m "web: show live sessions at worktrees and running tasks, switchable"` (web/src, web/dist/.gitkeep untouched, README.md).
+
+---
+
+## Addendum (spec addendum "working or waiting, with motion")
+
+### Task 4: Working state in the session package and the model
+
+**Files:** Modify `internal/session/parse.go`, `internal/session/session.go`, `internal/roadmap/model.go`, `internal/server/server.go`; Test `internal/session/parse_test.go`, `internal/server/server_test.go`
+
+**Interfaces:**
+- Produces: `state.working bool`; `session.Session.Working bool`; `roadmap.Session.Working bool \`json:"working"\``.
+
+- [ ] **Step 1: Failing parse tests** — `TestParseWorkingAfterUserTurn` (user text line → working), `TestParseNotWorkingAfterEndTurn` (assistant `"stop_reason":"end_turn"` → not), `TestParseNotWorkingAfterTurnDuration` (`{"type":"system","subtype":"turn_duration"}` → not), `TestParseNotWorkingAfterInterrupt` (user text `[Request interrupted by user]` → not), `TestParseWorkingOnToolUse` (only an assistant `tool_use`, no user line → working), `TestParseToolResultKeepsTurn` (user turn, assistant tool_use, user tool_result → still working), `TestParseMetaLinesDoNotStartTurn` (end_turn then a user line with `"isMeta":true` or content `<command-name>` → not working). In `server_test.go`, `TestEventsSessionsAtWorktree` also asserts `Working` is true for `s2` (user line + running tool).
+- [ ] **Step 2: Run** `go test ./internal/session ./internal/server` → FAIL (`working` undefined).
+- [ ] **Step 3: Implement** the turn rules of the spec addendum in `parse`; `Read` sets `Working: st.working || st.tool != "" || subagents > 0`; server copies it.
+- [ ] **Step 4: Run** `go test ./...` → all ok.
+- [ ] **Step 5: Commit** `session: tell working from waiting by the turn in the log`.
+
+### Task 5: Working, waiting and motion in the view
+
+**Files:** Modify `web/src/model.ts`, `web/src/Sessions.tsx`, `web/src/GraphNode.tsx`, `web/src/Graph.tsx`, `web/src/index.css`, `README.md`
+
+**Interfaces:**
+- Produces: `Session.working: boolean`; `isWorking(s: Session, now: number): boolean` (working and last activity under 30 min); `SessionCount` dot pulses when one session is working.
+
+- [ ] **Step 1:** `model.ts` field; `Sessions.tsx`: `isWorking`, line text per spec (`working` when no tool, `waiting for you` when not working), `SessionDot` gains `pulse` (an `animate-ping` ring, `motion-reduce:animate-none`); line fades in (`animate-in fade-in`), the tool name is keyed so a new one fades in.
+- [ ] **Step 2:** `GraphNode`: when a session is working, an SVG rect over the node border, `stroke-dasharray` travelling via a `@keyframes` in `index.css` (`motion-reduce` off). `Graph.tsx`: `animated: true` on `needs` edges whose target has a working session; `index.css` slows React Flow's edge animation to 1.5 s and stops it under `prefers-reduced-motion`.
+- [ ] **Step 3:** README sentence: working or waiting. Build `npm --prefix web run build && go build -o plandeck .` → no errors.
+- [ ] **Step 4:** Look at it in `serve` from the main checkout with live sessions: this session pulses while working; a finished session reads "waiting for you"; the graph node of a task with a working session has the travelling border; reduced motion (Playwright `emulateMedia`) stops it.
+- [ ] **Step 5: Commit** `web: working or waiting, with motion`.

@@ -69,3 +69,25 @@ A separate sessions panel was dropped: sessions belong to a worktree, and the vi
 ## Left to the builder
 
 Exact wording, colours and spacing; test fixture details; how the age ticks.
+
+## Addendum: working or waiting, with motion (approved 2026-12-17)
+
+Compared with agenttrail, A.2 lacked the one signal that tells whether an agent works right now: between two tools,
+or when its turn ended and it waits for the person, a session only showed its age. Motion only makes sense on that
+signal, so both come together, still in A.2.
+
+- **Session package:** `Session.Working` from the turn in the log tail, as agenttrail reads it. A turn starts with a
+  user line that is not a tool result, not meta, not a compact summary and not a local command; it ends with an
+  assistant line whose `stop_reason` is `end_turn`, a `system` line of subtype `turn_duration`, or a user line
+  `[Request interrupted by user…`. An assistant `tool_use` or a running tool or sub-agent also counts as working
+  (the turn start may lie before the tail). Unknown: not working.
+- **Model:** `Session.Working` (`working`).
+- **View, per session line:**
+  - working: blue dot with a pulsing ring; text `Claude · <tool>` or `Claude · working`;
+  - not working: still dot, blue under 2 minutes, muted after; text `Claude · waiting for you`;
+  - a session that claims to work but was silent for 30 minutes counts as not working (a killed terminal leaves an
+    open turn).
+- **Motion:** a graph node with a working session gets a dashed border that travels around it, and its incoming
+  `needs` edges move (React Flow `animated`); a waiting session leaves both still. Session lines fade in; a new tool
+  name cross-fades. All motion stops under `prefers-reduced-motion`, and the Sessions switch hides it with the rest.
+- **Not added:** tool details (commands, paths), activity history, sub-agent names.
