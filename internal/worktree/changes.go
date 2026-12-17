@@ -20,7 +20,7 @@ func Changes(dir string) ([]FileChange, error) {
 		return nil, err
 	}
 	files := parseStatus(out)
-	stat, err := git(dir, "diff", "HEAD", "--numstat", "-z")
+	stat, err := git(dir, "diff", "--numstat", "-z", "HEAD", "--") // "--": a file named HEAD must not make it ambiguous
 	if err != nil {
 		return files, nil // no first commit: the files without line counts
 	}

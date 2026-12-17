@@ -495,3 +495,37 @@ func TestRejectsForeignHost(t *testing.T) {
 		}
 	}
 }
+
+// A roadmap file that stays missing forces a list on every poll; the changed files are still read only on
+// the regular list cadence, so git does not run for every worktree twice a second.
+func TestChangesOnlyOnRegularList(t *testing.T) {
+	path, add, _ := gitRepo(t)
+	wt := add("feature")
+	write(t, wt, small)
+	s := New(path, "docs/roadmap.toml")
+	if err := os.Remove(wt); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Dir(filepath.Dir(path))
+	if err := os.WriteFile(filepath.Join(base, "x.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := func() []string {
+		var m roadmap.Model
+		s.mu.Lock()
+		err := json.Unmarshal(s.model(nil), &m)
+		s.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changed(m.Worktrees[0].Files)
+	}
+	s.poll(false)
+	if got := files(); len(got) != 0 {
+		t.Fatalf("forced list read changes: %q", got)
+	}
+	s.poll(true)
+	if got := files(); !reflect.DeepEqual(got, []string{"untracked x.txt"}) {
+		t.Fatalf("regular list: %q", got)
+	}
+}

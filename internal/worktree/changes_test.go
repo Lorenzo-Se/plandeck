@@ -80,3 +80,19 @@ func TestChangesOutsideRepo(t *testing.T) {
 		t.Fatal("no error outside a repository")
 	}
 }
+
+// A file named HEAD makes "git diff HEAD" ambiguous; the line counts must survive it.
+func TestChangesWithFileNamedHEAD(t *testing.T) {
+	_, feature := repo(t)
+	if err := os.WriteFile(filepath.Join(feature, "docs", "roadmap.toml"), []byte("# main\n# more\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(feature, "HEAD"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Changes(feature)
+	want := []FileChange{{Path: "docs/roadmap.toml", Status: "modified", Added: 1, Deleted: 0}, {Path: "HEAD", Status: "untracked", Added: -1, Deleted: -1}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("%+v, %v", got, err)
+	}
+}

@@ -68,6 +68,7 @@ type tree struct {
 // entry is one worktree as the view lists it.
 type entry struct {
 	label   string
+	path    string
 	base    bool
 	roadmap bool // another worktree whose roadmap is in trees
 	files   []worktree.FileChange
@@ -118,6 +119,7 @@ func (s *Server) Watch(ctx context.Context, every time.Duration) {
 // poll. A file with problems is loaded again on every poll, so a read that failed for a moment (on
 // Windows a writer may hold the file locked) recovers without another save.
 func (s *Server) poll(list bool) {
+	refresh := list // changed files are read only on the regular cadence, not on lists forced below
 	if st := stat(s.path); st != s.stamp || s.retry {
 		r, problems := roadmap.Load(s.path, s.display)
 		s.mu.Lock()
@@ -136,7 +138,7 @@ func (s *Server) poll(list bool) {
 		}
 	}
 	if list {
-		rp, trees, all := s.listTrees()
+		rp, trees, all := s.listTrees(refresh)
 		s.mu.Lock()
 		s.repo, s.trees, s.all = rp, trees, all
 		s.mu.Unlock()
@@ -174,8 +176,8 @@ func (s *Server) poll(list bool) {
 
 // listTrees lists the worktrees of the base's repository: the ones with the roadmap as trees, every one with
 // its changed files as entries. It keeps the state of trees it already knows and reads the fork point again
-// where a head moved. Outside git it returns none.
-func (s *Server) listTrees() (repo, []*tree, []entry) {
+// where a head moved. Without refresh it keeps the changed files it already has. Outside git it returns none.
+func (s *Server) listTrees(refresh bool) (repo, []*tree, []entry) {
 	wts, bi, err := worktree.List(filepath.Dir(s.path))
 	if err != nil {
 		return repo{}, nil, nil
@@ -194,8 +196,18 @@ func (s *Server) listTrees() (repo, []*tree, []entry) {
 	for _, t := range s.trees {
 		known[t.path] = t
 	}
+	had := map[string][]worktree.FileChange{}
+	for _, e := range s.all {
+		had[e.path] = e.files
+	}
+	files := func(dir string) []worktree.FileChange {
+		if f, ok := had[dir]; ok && !refresh {
+			return f
+		}
+		return changes(dir)
+	}
 	var trees []*tree
-	all := []entry{{label: rp.label, base: true, files: changes(rp.root)}}
+	all := []entry{{label: rp.label, path: rp.root, base: true, files: files(rp.root)}}
 	for i, wt := range wts {
 		if i == bi {
 			continue
@@ -205,7 +217,7 @@ func (s *Server) listTrees() (repo, []*tree, []entry) {
 		// a worktree without the file is not a tree; one already listed stays while its file is missing for
 		// a moment, showing its last valid state with a notice
 		hasRoadmap := t != nil || stat(path) != (stamp{})
-		all = append(all, entry{label: wt.Label, roadmap: hasRoadmap, files: changes(wt.Path)})
+		all = append(all, entry{label: wt.Label, path: wt.Path, roadmap: hasRoadmap, files: files(wt.Path)})
 		if !hasRoadmap {
 			continue
 		}
