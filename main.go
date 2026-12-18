@@ -33,6 +33,8 @@ All commands but init and help use docs/roadmap.toml in this folder or the neare
 the issues of the GitHub repository of the origin remote (needs gh, logged in).
 add, edit, start, stop, done, drop and reopen are checked like check first and refused, exit 1,
 when the result would have a problem. show and these print JSON with --json.
+In the issue source a task's id is its issue number (42 or #42): add prints the number of the new
+issue and takes no --id, and a parent is a sub-issue link.
 
 add and edit:  --group <name>        the task's group; a new one is created at the end of the roadmap
                --needs <ids>         tasks it needs, --after <ids> tasks it comes after (edit: adds them)
