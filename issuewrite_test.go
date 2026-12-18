@@ -180,8 +180,8 @@ func TestPartOfOnGitHubRefuses(t *testing.T) {
 	dir, h, f := gardenHost(t, append(append([]issuehost.Issue{}, garden...), outside)...)
 	runRefused(t, h, f, dir, "#3 has no parent\n", "edit", "3", "--part-of", "none")
 	runRefused(t, h, f, dir, "#12 has no parent\n", "edit", "12", "--part-of", "none")
-	runRefused(t, h, f, dir, "#3: part_of unknown id \"#9\"\n", "edit", "3", "--part-of", "9")         // Dropped
-	runRefused(t, h, f, dir, "#3: part_of unknown id \"#77\"\n", "edit", "3", "--part-of", "77")       // no issue
+	runRefused(t, h, f, dir, "#3: part_of unknown id \"#9\"\n", "edit", "3", "--part-of", "9")   // Dropped
+	runRefused(t, h, f, dir, "#3: part_of unknown id \"#77\"\n", "edit", "3", "--part-of", "77") // no issue
 	runRefused(t, h, f, dir, "#3: part_of unknown id \"acme/recipes#4\"\n", "edit", "3", "--part-of", "acme/recipes#4")
 	runRefused(t, h, f, dir, "(new): part_of unknown id \"#77\"\n", "add", "x", "--part-of", "77")
 	wrote(t, f)
