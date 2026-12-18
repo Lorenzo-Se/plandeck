@@ -12,7 +12,7 @@ import (
 
 // reply is one recorded answer of a command: its stdout and how it exited.
 type reply struct {
-	file   string // recorded stdout in testdata/github, "" for none
+	file   string // recorded stdout in the recorder's testdata folder, "" for none
 	body   string // stdout written by hand, when there is no file
 	code   int    // exit code; 0 = success
 	stderr string
@@ -22,6 +22,7 @@ type reply struct {
 // recorder is a fake command runner: it answers with the recorded replies in order and records the calls.
 type recorder struct {
 	t       *testing.T
+	dir     string // testdata folder of the recorded files
 	replies []reply
 	calls   [][]string
 }
@@ -39,7 +40,7 @@ func (r *recorder) run(name string, args ...string) ([]byte, error) {
 	}
 	out := []byte(rp.body)
 	if rp.file != "" {
-		data, err := os.ReadFile("testdata/github/" + rp.file)
+		data, err := os.ReadFile(r.dir + "/" + rp.file)
 		if err != nil {
 			r.t.Fatal(err)
 		}
@@ -52,7 +53,7 @@ func (r *recorder) run(name string, args ...string) ([]byte, error) {
 }
 
 func github(t *testing.T, replies ...reply) (*GitHub, *recorder) {
-	rec := &recorder{t: t, replies: replies}
+	rec := &recorder{t: t, dir: "testdata/github", replies: replies}
 	return NewGitHub("Lorenzo-Se", "plandeck", rec.run), rec
 }
 

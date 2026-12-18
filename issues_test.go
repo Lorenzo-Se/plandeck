@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,23 +59,27 @@ const gardenNext = "#2  Post a harvest\n" +
 	"#11  Store the profiles\n" +
 	"#6  Fix the footer\n"
 
-// hosts opens fake GitHub hosts and records which repositories were opened.
+// hosts opens fake issue hosts and records which repositories were opened: a GitHub repository as
+// "owner/name", a GitLab project as "host/path".
 type hosts struct {
 	byRepo map[string]*issuehost.Fake
 	opened []string
+	glab   []string // hosts glab is logged in to
 }
 
 func (h *hosts) env() source.Env {
+	open := func(repo string) issuehost.Host {
+		h.opened = append(h.opened, repo)
+		if f, ok := h.byRepo[repo]; ok {
+			return f
+		}
+		return issuehost.NewFake()
+	}
 	return source.Env{
-		GitHub: func(owner, name string) issuehost.Host {
-			repo := owner + "/" + name
-			h.opened = append(h.opened, repo)
-			if f, ok := h.byRepo[repo]; ok {
-				return f
-			}
-			return issuehost.NewFake()
-		},
-		Now: func() time.Time { return today },
+		GitHub:   func(owner, name string) issuehost.Host { return open(owner + "/" + name) },
+		GitLab:   func(host, path string) issuehost.Host { return open(host + "/" + path) },
+		OnGitLab: func(host string) bool { return slices.Contains(h.glab, host) },
+		Now:      func() time.Time { return today },
 	}
 }
 
@@ -178,7 +183,7 @@ func TestRepoFlag(t *testing.T) {
 
 func TestNoRoadmapSource(t *testing.T) {
 	plain := t.TempDir()
-	gitlab, h := github(t, "https://gitlab.com/acme/garden.git")
+	bitbucket, h := github(t, "https://bitbucket.org/acme/garden.git")
 	noOrigin := t.TempDir()
 	if out, err := exec.Command("git", "init", "-q", noOrigin).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -191,12 +196,12 @@ func TestNoRoadmapSource(t *testing.T) {
 	}{
 		{plain, []string{"next"}, none},
 		{noOrigin, []string{"next"}, none},
-		{gitlab, []string{"check"}, none},
+		{bitbucket, []string{"check"}, none},
 		{plain, []string{"next", "--source", "toml"}, none},
-		{plain, []string{"next", "--source", "issues"}, "no GitHub origin remote here: name the repository with --repo owner/name\n"},
-		{gitlab, []string{"next", "--source", "issues"}, "no GitHub origin remote here: name the repository with --repo owner/name\n"},
+		{plain, []string{"next", "--source", "issues"}, "no GitHub or GitLab origin remote here: name the repository with --repo owner/name or --repo host/group/project\n"},
 		{plain, []string{"next", "--source", "jira"}, "--source must be toml or issues, not \"jira\"\n"},
-		{plain, []string{"next", "--repo", "garden"}, "--repo must be owner/name, not \"garden\"\n"},
+		{plain, []string{"next", "--repo", "garden"}, "--repo must be owner/name or host/group/project, not \"garden\"\n"},
+		{plain, []string{"next", "--repo", "gitlab.com/garden"}, "--repo must be owner/name or host/group/project, not \"gitlab.com/garden\"\n"},
 		{plain, []string{"next", "--repo", "acme/garden", "--source", "toml"}, "--repo names the repository of the issue source; it does not go with --source toml\n"},
 	} {
 		out, errOut, code := runEnv(h.env(), tc.dir, tc.args...)
@@ -274,5 +279,101 @@ func TestCheckGitHubParents(t *testing.T) {
 	out, errOut, code := runEnv(h.env(), dir, "check")
 	if out != "" || errOut != "#12: part of #9, which was closed as not planned\n" || code != 1 {
 		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+// gitlab creates a git repository whose origin is remote and a fake GitLab host for project that holds
+// issues; project is "host/path".
+func gitlab(t *testing.T, remote, project string, issues ...issuehost.Issue) (string, *hosts) {
+	t.Helper()
+	dir, h := github(t, remote)
+	h.byRepo = map[string]*issuehost.Fake{project: issuehost.NewFake(issues...)}
+	return dir, h
+}
+
+// A GitLab origin selects the issue source: on gitlab.com, on a host named gitlab, or on any host glab is
+// logged in to; subgroups belong to the project path.
+func TestNextFromGitLabIssues(t *testing.T) {
+	for _, tc := range []struct {
+		remote, project string
+		glab            []string
+	}{
+		{"https://gitlab.com/acme/garden.git", "gitlab.com/acme/garden", nil},
+		{"git@gitlab.com:acme/garden.git", "gitlab.com/acme/garden", nil},
+		{"https://gitlab.com/acme/plants/garden", "gitlab.com/acme/plants/garden", nil},
+		{"ssh://git@gitlab.example.com:2222/acme/garden.git", "gitlab.example.com/acme/garden", nil},
+		{"https://git.example.com/acme/garden.git", "git.example.com/acme/garden", []string{"git.example.com"}},
+	} {
+		dir, h := gitlab(t, tc.remote, tc.project, garden...)
+		h.glab = tc.glab
+		out, errOut, code := runEnv(h.env(), dir, "next")
+		if out != gardenNext || errOut != "" || code != 0 {
+			t.Fatalf("%s: got %q %q %d", tc.remote, out, errOut, code)
+		}
+		if len(h.opened) != 1 || h.opened[0] != tc.project {
+			t.Fatalf("%s: opened %q", tc.remote, h.opened)
+		}
+	}
+}
+
+// A host that is neither GitHub nor known as GitLab is no issue source, unless --source issues says so.
+func TestUnknownHostIsGitLabOnlyWhenAsked(t *testing.T) {
+	dir, h := gitlab(t, "https://git.example.com/acme/garden.git", "git.example.com/acme/garden", garden...)
+	if out, errOut, code := runEnv(h.env(), dir, "next"); out != "" ||
+		errOut != "no docs/roadmap.toml in this folder or above (run plandeck init)\n" || code != 1 || len(h.opened) != 0 {
+		t.Fatalf("detected: got %q %q %d, opened %q", out, errOut, code, h.opened)
+	}
+	if out, errOut, code := runEnv(h.env(), dir, "next", "--source", "issues"); out != gardenNext || code != 0 {
+		t.Fatalf("--source issues: got %q %q %d", out, errOut, code)
+	}
+}
+
+func TestRepoFlagOnGitLab(t *testing.T) {
+	for _, repo := range []string{"gitlab.com/acme/garden", "git.example.com/acme/plants/garden"} {
+		dir, h := gitlab(t, "https://github.com/someone/garden-fork.git", repo, garden...)
+		if out, errOut, code := runEnv(h.env(), dir, "next", "--repo", repo); out != gardenNext || code != 0 {
+			t.Fatalf("%s: got %q %q %d", repo, out, errOut, code)
+		}
+		if len(h.opened) != 1 || h.opened[0] != repo {
+			t.Fatalf("%s: opened %q", repo, h.opened)
+		}
+	}
+}
+
+func TestGitLabHostProblem(t *testing.T) {
+	dir, h := gitlab(t, "git@gitlab.com:acme/garden.git", "gitlab.com/acme/garden", garden...)
+	h.byRepo["gitlab.com/acme/garden"].Fail(errors.New("glab not logged in to gitlab.com: run glab auth login"))
+	out, errOut, code := runEnv(h.env(), dir, "check")
+	if out != "" || errOut != "glab not logged in to gitlab.com: run glab auth login\n" || code != 1 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+// On GitLab a GitLab task under an issue has that issue as Parent, an epic is a Parent outside the project,
+// and issues closed with wontfix are Dropped.
+func TestCheckGitLabParentsAndWontfix(t *testing.T) {
+	wontfix := func(i issuehost.Issue) issuehost.Issue { i.Reason = "wontfix"; return i }
+	task := func(i issuehost.Issue, parent int) issuehost.Issue { i.Parent = parent; return i }
+	epic := open(13, "Share recipes", "group:Social")
+	epic.OutsideParent = "acme&4"
+	issues := []issuehost.Issue{
+		open(2, "Post a harvest", "group:Social"),
+		task(open(3, "Harvest photos", "group:Social"), 2),
+		epic,
+		wontfix(dropped(9, "Login with a magic link", "2026-11-01", "group:Accounts", "wontfix")),
+		task(open(12, "Magic link mail", "group:Accounts"), 9),
+		open(14, "Badges", "group:Social", "needs:#9"),
+	}
+	dir, h := gitlab(t, "https://gitlab.com/acme/garden.git", "gitlab.com/acme/garden", issues...)
+	out, errOut, code := runEnv(h.env(), dir, "check")
+	want := "#12: part of #9, which was closed as wontfix\n" +
+		"#14: needs #9, which was closed as wontfix\n"
+	if out != "" || errOut != want || code != 1 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+	dir, h = gitlab(t, "https://gitlab.com/acme/garden.git", "gitlab.com/acme/garden", issues[:4]...)
+	out, errOut, code = runEnv(h.env(), dir, "show", "#3")
+	if !strings.Contains(out, "part of") || !strings.Contains(out, "#2 (ready)") || code != 0 {
+		t.Fatalf("show #3: got %q %q %d", out, errOut, code)
 	}
 }

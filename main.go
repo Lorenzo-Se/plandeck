@@ -30,7 +30,8 @@ const usage = `Usage: plandeck next                              one line per ta
        plandeck help                              this text
 
 All commands but init and help use docs/roadmap.toml in this folder or the nearest parent, or else
-the issues of the GitHub repository of the origin remote (needs gh, logged in).
+the issues of the origin remote's repository: on GitHub (needs gh, logged in) or on GitLab, gitlab.com
+or self-hosted (needs glab, logged in to that host).
 add, edit, start, stop, done, drop and reopen are checked like check first and refused, exit 1,
 when the result would have a problem. show and these print JSON with --json.
 In the issue source a task's id is its issue number (42 or #42): add prints the number of the new
@@ -42,8 +43,9 @@ add and edit:  --group <name>        the task's group; a new one is created at t
                --body-file <file>    its body from a file, - for stdin
 edit only:     --title <text>, --remove-needs <ids>, --remove-after <ids>
 
-Flags:  --source toml|issues   use this roadmap source instead of detecting it
-        --repo owner/name      use the issues of this GitHub repository
+Flags:  --source toml|issues        use this roadmap source instead of detecting it
+        --repo owner/name           use the issues of this GitHub repository
+        --repo host/group/project   use the issues of this GitLab project
 `
 
 func main() {

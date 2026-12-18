@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -85,12 +86,17 @@ type Choice struct {
 // Env is what the detection takes from outside: how to reach an issue host, and the clock.
 type Env struct {
 	GitHub func(owner, name string) issuehost.Host // nil: gh on this machine
-	Now    func() time.Time                        // nil: time.Now
+	GitLab func(host, path string) issuehost.Host  // nil: glab on this machine
+	// OnGitLab reports whether host is a GitLab instance, for an origin remote on a host that is neither
+	// github.com nor named after GitLab; nil: whether glab is logged in to it.
+	OnGitLab func(host string) bool
+	Now      func() time.Time // nil: time.Now
 }
 
 // Detect returns the roadmap source of the project that holds cwd (ADR-0001): docs/roadmap.toml in cwd or the
-// nearest parent that has one; else the issues of a GitHub origin remote; else ErrNone. --source and --repo
-// override: --repo always means the issues of that repository.
+// nearest parent that has one; else the issues of a GitHub or GitLab origin remote; else ErrNone. --source and
+// --repo override: --repo always means the issues of that repository, owner/name on GitHub or
+// host/group/project on GitLab.
 func Detect(cwd string, choice Choice, env Env) (Source, error) {
 	switch choice.Source {
 	case "", "toml", "issues":
@@ -113,46 +119,103 @@ func Detect(cwd string, choice Choice, env Env) (Source, error) {
 			return nil, ErrNone
 		}
 	}
-	var owner, name string
+	var r hostRepo
 	if choice.Repo != "" {
 		var ok bool
-		if owner, name, ok = strings.Cut(choice.Repo, "/"); !ok || owner == "" || name == "" || strings.Contains(name, "/") {
-			return nil, fmt.Errorf("--repo must be owner/name, not %q", choice.Repo)
+		if r, ok = parseRepo(choice.Repo); !ok {
+			return nil, fmt.Errorf("--repo must be owner/name or host/group/project, not %q", choice.Repo)
 		}
-	} else if owner, name = originOnGitHub(cwd); owner == "" {
-		if choice.Source == "issues" {
-			return nil, errors.New("no GitHub origin remote here: name the repository with --repo owner/name")
+	} else {
+		onGitLab := env.OnGitLab
+		switch {
+		case choice.Source == "issues":
+			onGitLab = func(string) bool { return true } // the issue source was asked for: try GitLab
+		case onGitLab == nil:
+			onGitLab = func(host string) bool { return issuehost.GitLabKnows(host, issuehost.Exec) }
 		}
-		return nil, ErrNone
-	}
-	open := env.GitHub
-	if open == nil {
-		open = func(owner, name string) issuehost.Host { return issuehost.NewGitHub(owner, name, issuehost.Exec) }
+		var ok bool
+		if r, ok = origin(cwd, onGitLab); !ok {
+			if choice.Source == "issues" {
+				return nil, errors.New("no GitHub or GitLab origin remote here: name the repository with --repo owner/name or --repo host/group/project")
+			}
+			return nil, ErrNone
+		}
 	}
 	now := env.Now
 	if now == nil {
 		now = time.Now
 	}
-	return NewIssues(open(owner, name), "github.com/"+owner+"/"+name, cwd, now), nil
+	if r.host == "github.com" {
+		owner, name, _ := strings.Cut(r.path, "/")
+		open := env.GitHub
+		if open == nil {
+			open = func(owner, name string) issuehost.Host { return issuehost.NewGitHub(owner, name, issuehost.Exec) }
+		}
+		return NewIssues(open(owner, name), "github.com/"+r.path, cwd, now), nil
+	}
+	open := env.GitLab
+	if open == nil {
+		open = func(host, path string) issuehost.Host { return issuehost.NewGitLab(host, path, issuehost.Exec) }
+	}
+	return NewIssues(open(r.host, r.path), r.host+"/"+r.path, cwd, now), nil
 }
 
-// originOnGitHub returns the repository of the origin remote of the git repository that holds cwd, or empty
-// strings when there is none or it is not on github.com.
-func originOnGitHub(cwd string) (owner, name string) {
+// hostRepo is a repository on an issue host: on github.com, path is owner/name; on a GitLab host, the project's
+// full path, group/subgroup/project.
+type hostRepo struct {
+	host, path string
+}
+
+// parseRepo reads --repo: owner/name on GitHub, or host/group/project with a host that contains a dot (GitHub
+// owners never do).
+func parseRepo(s string) (hostRepo, bool) {
+	first, rest, _ := strings.Cut(s, "/")
+	if strings.Contains(first, ".") {
+		if strings.EqualFold(first, "github.com") {
+			return gitHubRepo(rest)
+		}
+		return gitLabRepo(first, rest)
+	}
+	return gitHubRepo(s)
+}
+
+func gitHubRepo(path string) (hostRepo, bool) {
+	owner, name, ok := strings.Cut(path, "/")
+	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+		return hostRepo{}, false
+	}
+	return hostRepo{"github.com", path}, true
+}
+
+func gitLabRepo(host, path string) (hostRepo, bool) {
+	parts := strings.Split(path, "/")
+	if len(parts) < 2 || slices.Contains(parts, "") {
+		return hostRepo{}, false
+	}
+	return hostRepo{strings.ToLower(host), path}, true
+}
+
+// origin returns the repository of the origin remote of the git repository that holds cwd: on github.com, or
+// on a GitLab host (gitlab.com, a host named gitlab.<domain>, or any host onGitLab confirms). ok is false when
+// there is none.
+func origin(cwd string, onGitLab func(host string) bool) (r hostRepo, ok bool) {
 	out, err := exec.Command("git", "-C", cwd, "remote", "get-url", "origin").Output()
 	if err != nil {
-		return "", ""
+		return hostRepo{}, false
 	}
 	host, path, ok := remoteHostPath(strings.TrimSpace(string(out)))
-	if !ok || !strings.EqualFold(host, "github.com") {
-		return "", ""
+	if !ok {
+		return hostRepo{}, false
 	}
+	host = strings.ToLower(host)
 	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
-	owner, name, ok = strings.Cut(path, "/")
-	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
-		return "", ""
+	if host == "github.com" {
+		return gitHubRepo(path)
 	}
-	return owner, name
+	if host == "gitlab.com" || strings.HasPrefix(host, "gitlab.") || onGitLab(host) {
+		return gitLabRepo(host, path)
+	}
+	return hostRepo{}, false
 }
 
 // remoteHostPath splits a git remote URL into host and path: scheme://[user@]host[:port]/path, or the scp-like
