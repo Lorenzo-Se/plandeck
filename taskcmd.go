@@ -158,7 +158,7 @@ func runTask(cmd string, args []string, cwd string, detect func() (source.Source
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
-	res, err := write.Do(store, c)
+	res, err := change(src, store, c)
 	if refused, ok := errors.AsType[*write.Refused](err); ok {
 		for _, p := range refused.Problems {
 			fmt.Fprintln(stderr, p)

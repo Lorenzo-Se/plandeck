@@ -62,3 +62,22 @@ func TestWriteAsksRunningServeToReload(t *testing.T) {
 		t.Fatalf("reload requests %q, want one for %q", got, key)
 	}
 }
+
+func TestAddAndEditAskRunningServeToReload(t *testing.T) {
+	dir := project(t, handKept)
+	key := filepath.Join(dir, "docs", "roadmap.toml")
+	requests := listenForReload(t, key)
+
+	if _, errOut, code := runIn(dir, "add", "Seeds", "--id", "H.2", "--group", "Harvest"); code != 0 {
+		t.Fatalf("add: exit %d %q", code, errOut)
+	}
+	if _, errOut, code := runIn(dir, "edit", "H.2", "--title", "Seed swap"); code != 0 {
+		t.Fatalf("edit: exit %d %q", code, errOut)
+	}
+	if _, _, code := runIn(dir, "edit", "H.2", "--needs", "X.9"); code != 1 { // refused: unknown task
+		t.Fatalf("refused edit: exit %d", code)
+	}
+	if got := requests(); len(got) != 2 || got[0] != key || got[1] != key {
+		t.Fatalf("reload requests %q, want two for %q", got, key)
+	}
+}
