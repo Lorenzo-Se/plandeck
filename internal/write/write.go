@@ -66,6 +66,13 @@ type Tx interface {
 	CheckParent(after roadmap.Roadmap, child, parent string) error
 }
 
+// Restorer is a Tx whose source keeps Dropped tasks (the issue source), so that reopen can bring one back.
+type Restorer interface {
+	// Restored returns the roadmap and its problems as the source would load them were the Dropped task id
+	// done instead; ok is false when id names no Dropped task.
+	Restored(id string) (r roadmap.Roadmap, problems []string, ok bool, err error)
+}
+
 // Result is what a successful write did.
 type Result struct {
 	ID       string `json:"id"`
@@ -97,6 +104,17 @@ func Do(s Store, c Change) (Result, error) {
 		return Result{}, err
 	}
 	before, problems := tx.Roadmap()
+	if rs, ok := tx.(Restorer); ok && c.Op == Reopen {
+		if _, _, found := find(before, c.ID); !found {
+			r, p, dropped, err := rs.Restored(c.ID)
+			if err != nil {
+				return Result{}, err
+			}
+			if dropped {
+				before, problems = r, p
+			}
+		}
+	}
 	if len(problems) > 0 {
 		return Result{}, &Refused{Problems: problems}
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 
@@ -150,4 +151,104 @@ func TestEditOnGitHubRefuses(t *testing.T) {
 	runRefused(t, h, f, dir, "#3 does not need #2\n", "edit", "3", "--remove-needs", "2")
 	runRefused(t, h, f, dir, "#4: running but needs #5, which is not done\ncycle: #5 -> #4 -> #5\n", "edit", "4", "--needs", "5")
 	wrote(t, f)
+}
+
+func sub(i issuehost.Issue, parent int) issuehost.Issue {
+	i.Parent = parent
+	return i
+}
+
+// Parents are sub-issue links: add sets one in the same call that creates the issue.
+func TestPartOfOnGitHub(t *testing.T) {
+	dir, h, f := gardenHost(t)
+	runOK(t, h, dir, "#12 added\n", "add", "Seed packs", "--part-of", "2", "--group", "Social")
+	runOK(t, h, dir, "#3 edited\n", "edit", "3", "--part-of", "2")
+	runOK(t, h, dir, "#3 edited\n", "edit", "3", "--part-of", "#4")
+	runOK(t, h, dir, "#3 edited\n", "edit", "3", "--part-of", "none")
+	wrote(t, f,
+		`create #12 "Seed packs" labels "group:Social" parent #2`,
+		`set parent #3 #2`,
+		`set parent #3 #4`,
+		`remove parent #3`,
+	)
+	runOK(t, h, dir, "#12  Seed packs\nstatus:     open, ready\ngroup:      Social\npart of:    #2 (ready)\nnote:       https://example.com/issues/12\n", "show", "12")
+}
+
+func TestPartOfOnGitHubRefuses(t *testing.T) {
+	outside := open(12, "Share recipes", "group:Social")
+	outside.OutsideParent = "acme/recipes#4"
+	dir, h, f := gardenHost(t, append(append([]issuehost.Issue{}, garden...), outside)...)
+	runRefused(t, h, f, dir, "#3 has no parent\n", "edit", "3", "--part-of", "none")
+	runRefused(t, h, f, dir, "#12 has no parent\n", "edit", "12", "--part-of", "none")
+	runRefused(t, h, f, dir, "#3: part_of unknown id \"#9\"\n", "edit", "3", "--part-of", "9")         // Dropped
+	runRefused(t, h, f, dir, "#3: part_of unknown id \"#77\"\n", "edit", "3", "--part-of", "77")       // no issue
+	runRefused(t, h, f, dir, "#3: part_of unknown id \"acme/recipes#4\"\n", "edit", "3", "--part-of", "acme/recipes#4")
+	runRefused(t, h, f, dir, "(new): part_of unknown id \"#77\"\n", "add", "x", "--part-of", "77")
+	wrote(t, f)
+}
+
+// GitHub allows 8 levels of sub-issues and 100 sub-issues per parent.
+func TestGitHubParentLimits(t *testing.T) {
+	issues := []issuehost.Issue{open(1, "Top")}
+	for n := 2; n <= 9; n++ {
+		issues = append(issues, sub(open(n, "Level"), n-1)) // #9 is at level 8
+	}
+	issues = append(issues, open(10, "Loose"), sub(open(11, "Below loose"), 10))
+	for n := 20; n < 119; n++ { // with #2, #1 has 100 children
+		issues = append(issues, sub(open(n, "Child"), 1))
+	}
+	dir, h, f := gardenHost(t, issues...)
+	runRefused(t, h, f, dir, "GitHub allows 8 levels: #9 is at level 8 already\n", "add", "x", "--part-of", "9")
+	runRefused(t, h, f, dir, "GitHub allows 8 levels: #10 under #8 would put #11 at level 9\n", "edit", "10", "--part-of", "8")
+	runRefused(t, h, f, dir, "GitHub allows 100 children per Parent: #1 has 100 already\n", "edit", "10", "--part-of", "1")
+	runRefused(t, h, f, dir, "GitHub allows 100 children per Parent: #1 has 100 already\n", "add", "x", "--part-of", "1")
+	runOK(t, h, dir, "#10 edited\n", "edit", "10", "--part-of", "7")
+	runOK(t, h, dir, "#20 edited\n", "edit", "20", "--part-of", "1", "--title", "Child 20") // stays one of the 100
+	wrote(t, f, `set parent #10 #7`, `edit #20 title "Child 20"`)
+}
+
+// The parent rules come from the host: on a host that allows one level, a Parent cannot have one.
+func TestOneLevelParentRule(t *testing.T) {
+	dir, h, f := gardenHost(t, open(6, "Spec"), sub(open(7, "Ticket"), 6), open(8, "Other"), sub(open(9, "Below other"), 8))
+	f.SetRules(issuehost.ParentRules{Host: "GitLab", Levels: 1})
+	runRefused(t, h, f, dir, "GitLab allows one level: #7 already has a Parent\n", "add", "x", "--part-of", "7")
+	runRefused(t, h, f, dir, "GitLab allows one level: #8 has children\n", "edit", "8", "--part-of", "6")
+	runOK(t, h, dir, "#10 added\n", "add", "x", "--part-of", "6")
+}
+
+// reopen brings back a Dropped task, also one closed long ago, and fixes the problems its drop caused.
+func TestReopenOnGitHub(t *testing.T) {
+	issues := append(append([]issuehost.Issue{}, garden...),
+		open(12, "Badges", "group:Social", "needs:#9"),
+		closed(15, "Newsletter", "2026-12-10", "group:Social", "running"),
+		dropped(16, "Old badges", "2025-01-01", "group:Social"),
+	)
+	dir, h, f := gardenHost(t, issues...)
+	runRefused(t, h, f, dir, "#12: needs #9, which was closed as not planned\n", "start", "2")
+	runOK(t, h, dir, "#9 reopened\n", "reopen", "9")
+	runOK(t, h, dir, "#15 reopened\n", "reopen", "15")
+	runOK(t, h, dir, "#16 reopened\n", "reopen", "16")
+	wrote(t, f, `reopen #9`, `reopen #15`, `remove labels #15 "running"`, `reopen #16`)
+	runOK(t, h, dir, "#2  Post a harvest\n#15  Newsletter\n#16  Old badges\n#3  Password reset\n#8  Delete the account\n#9  Login with a magic link\n#11  Store the profiles\n#6  Fix the footer\n", "next")
+	runRefused(t, h, f, dir, "unknown task \"#77\"\n", "reopen", "77")
+}
+
+func TestWriteOnGitHubAsksRunningServeToReload(t *testing.T) {
+	dir, h, f := gardenHost(t)
+	requests := listenForReload(t, "github.com/acme/garden")
+	runRefused(t, h, f, dir, "#5: running but needs #4, which is not done\n", "start", "5")
+	runOK(t, h, dir, "#12 added\n", "add", "Seed swap")
+	runOK(t, h, dir, "2-post-a-harvest\n", "start", "2")
+	if got := requests(); !reflect.DeepEqual(got, []string{"github.com/acme/garden", "github.com/acme/garden"}) {
+		t.Fatalf("reload requests %q", got)
+	}
+}
+
+func TestWriteOnGitHubWhenTheHostFails(t *testing.T) {
+	dir, h, f := gardenHost(t)
+	f.Fail(errors.New("gh not logged in: run gh auth login"))
+	out, errOut, code := runEnv(h.env(), dir, "start", "2")
+	if out != "" || errOut != "gh not logged in: run gh auth login\n" || code != 1 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
 }
