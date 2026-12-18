@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// garden is a hand-kept roadmap with comments, odd spacing, a literal string, a multi-line array and a
+// handKept is a roadmap kept by hand with comments, odd spacing, a literal string, a multi-line array and a
 // multi-line note that looks like a status line: writes must leave all of it as it is.
-const garden = `# Roadmap of a small garden app.
+const handKept = `# Roadmap of a small handKept app.
 
 [[group]]
 name = "Accounts"   # first phase
@@ -59,17 +59,17 @@ func roadmapOf(t *testing.T, dir string) string {
 	return string(data)
 }
 
-// replaced returns garden with old replaced by new exactly once.
+// replaced returns handKept with old replaced by new exactly once.
 func replaced(t *testing.T, old, new string) string {
 	t.Helper()
-	if strings.Count(garden, old) != 1 {
-		t.Fatalf("%q is not unique in garden", old)
+	if strings.Count(handKept, old) != 1 {
+		t.Fatalf("%q is not unique in handKept", old)
 	}
-	return strings.Replace(garden, old, new, 1)
+	return strings.Replace(handKept, old, new, 1)
 }
 
 func TestStartPrintsBranchAndSetsOnlyTheStatusLine(t *testing.T) {
-	dir := project(t, garden)
+	dir := project(t, handKept)
 	out, errOut, code := runIn(dir, "start", "A.2")
 	if out != "A.2-roles-gardener-admin\n" || errOut != "" || code != 0 {
 		t.Fatalf("got %q %q %d", out, errOut, code)
@@ -83,12 +83,12 @@ func TestStartPrintsBranchAndSetsOnlyTheStatusLine(t *testing.T) {
 // refused runs a write that must be refused with wantErr and exit 1, leaving the file as it was.
 func refused(t *testing.T, wantErr string, args ...string) {
 	t.Helper()
-	dir := project(t, garden)
+	dir := project(t, handKept)
 	out, errOut, code := runIn(dir, args...)
 	if out != "" || errOut != wantErr || code != 1 {
 		t.Fatalf("%v: got %q %q %d", args, out, errOut, code)
 	}
-	if got := roadmapOf(t, dir); got != garden {
+	if got := roadmapOf(t, dir); got != handKept {
 		t.Fatalf("%v: file changed:\n%s", args, got)
 	}
 }
@@ -97,10 +97,10 @@ func TestStartRefusedWhileANeedsIsOpen(t *testing.T) {
 	refused(t, "A.3: running but needs A.2, which is not done\n", "start", "A.3")
 }
 
-// changed runs a write that must succeed with wantOut and leave garden with old replaced by new.
+// changed runs a write that must succeed with wantOut and leave handKept with old replaced by new.
 func changed(t *testing.T, wantOut, old, new string, args ...string) {
 	t.Helper()
-	dir := project(t, garden)
+	dir := project(t, handKept)
 	out, errOut, code := runIn(dir, args...)
 	if out != wantOut || errOut != "" || code != 0 {
 		t.Fatalf("%v: got %q %q %d", args, out, errOut, code)
@@ -165,7 +165,7 @@ func TestWriteCommandsPrintJSONOnRequest(t *testing.T) {
 		{[]string{"reopen", "A.1", "--json"}, `{"id":"A.1","title":"Sign-up and login","status":"open"}`},
 		{[]string{"drop", "A.3", "--json"}, `{"id":"A.3","title":"Profile","status":"dropped"}`},
 	} {
-		out, errOut, code := runIn(project(t, garden), c.args...)
+		out, errOut, code := runIn(project(t, handKept), c.args...)
 		if out != c.want+"\n" || errOut != "" || code != 0 {
 			t.Errorf("%v: got %q %q %d", c.args, out, errOut, code)
 		}
@@ -175,7 +175,7 @@ func TestWriteCommandsPrintJSONOnRequest(t *testing.T) {
 // Files saved on Windows keep their CRLF line endings.
 func TestWritesKeepCRLFLineEndings(t *testing.T) {
 	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
-	dir := project(t, crlf(garden))
+	dir := project(t, crlf(handKept))
 	if out, errOut, code := runIn(dir, "start", "A.2"); code != 0 {
 		t.Fatalf("start: got %q %q %d", out, errOut, code)
 	}
@@ -190,7 +190,7 @@ func TestWritesKeepCRLFLineEndings(t *testing.T) {
 }
 
 func TestShowPrintsTheTaskWithItsContext(t *testing.T) {
-	out, errOut, code := runIn(project(t, garden), "show", "A.2")
+	out, errOut, code := runIn(project(t, handKept), "show", "A.2")
 	want := `A.2  Roles: gardener & admin!
 status:     open, ready
 group:      Accounts
@@ -203,7 +203,7 @@ note:       multi-line note
 	if out != want || errOut != "" || code != 0 {
 		t.Fatalf("got %q %q %d", out, errOut, code)
 	}
-	out, errOut, code = runIn(project(t, garden), "show", "A.1")
+	out, errOut, code = runIn(project(t, handKept), "show", "A.1")
 	want = `A.1  Sign-up and login
 status:     done
 group:      Accounts
@@ -216,7 +216,7 @@ before:     H.1 (running)
 }
 
 func TestShowPrintsJSONOnRequest(t *testing.T) {
-	out, errOut, code := runIn(project(t, garden), "show", "A.3", "--json")
+	out, errOut, code := runIn(project(t, handKept), "show", "A.3", "--json")
 	want := `{"id":"A.3","title":"Profile","group":"Accounts","status":"open","state":"waiting",` +
 		`"needs":[{"id":"A.2","title":"Roles: gardener & admin!","state":"ready"}],"after":[],"neededBy":[],"before":[],` +
 		`"parent":{"id":"A.2","title":"Roles: gardener & admin!","state":"ready"},"children":[]}` + "\n"
@@ -226,7 +226,7 @@ func TestShowPrintsJSONOnRequest(t *testing.T) {
 }
 
 func TestShowUnknownTask(t *testing.T) {
-	out, errOut, code := runIn(project(t, garden), "show", "X.9")
+	out, errOut, code := runIn(project(t, handKept), "show", "X.9")
 	if out != "" || errOut != "unknown task \"X.9\"\n" || code != 1 {
 		t.Fatalf("got %q %q %d", out, errOut, code)
 	}
@@ -260,7 +260,7 @@ func TestWritesRefusedWhenTheTaskHasNoLinesOfItsOwn(t *testing.T) {
 
 func TestWriteCommandsNeedOneID(t *testing.T) {
 	for _, args := range [][]string{{"start"}, {"stop", "A.1", "A.2"}, {"show"}, {"done", "A.1", "--bogus"}} {
-		out, errOut, code := runIn(project(t, garden), args...)
+		out, errOut, code := runIn(project(t, handKept), args...)
 		if out != "" || errOut == "" || code != 2 {
 			t.Errorf("%v: got %q %q %d", args, out, errOut, code)
 		}
@@ -273,5 +273,19 @@ func TestStartBranchSlugOfALongTitle(t *testing.T) {
 	out, errOut, code := runIn(dir, "start", "B.1")
 	if out != "B.1-groessere-uebersicht-ueber-alle-beete\n" || errOut != "" || code != 0 {
 		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+// show reads any roadmap source; the issue source cannot be written to before #24.
+func TestShowAndWritesOnTheIssueSource(t *testing.T) {
+	dir, h := github(t, "https://github.com/acme/garden.git", garden...)
+	out, errOut, code := runEnv(h.env(), dir, "show", "#5")
+	want := "#5  Comment on a harvest\nstatus:     open, waiting\ngroup:      Social\nneeds:      #4 (running)\n"
+	if out != want || errOut != "" || code != 0 {
+		t.Fatalf("show: got %q %q %d", out, errOut, code)
+	}
+	out, errOut, code = runEnv(h.env(), dir, "start", "#2")
+	if out != "" || errOut != "this roadmap source cannot be changed by plandeck start yet\n" || code != 1 {
+		t.Fatalf("start: got %q %q %d", out, errOut, code)
 	}
 }

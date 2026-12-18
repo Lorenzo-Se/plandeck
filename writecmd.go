@@ -45,7 +45,7 @@ func parseTaskArgs(fs *flag.FlagSet, args []string, stderr io.Writer) (string, b
 }
 
 // runWrite runs a write command that changes one task's state (stateCommands).
-func runWrite(cmd string, args []string, cwd string, stdout, stderr io.Writer) int {
+func runWrite(cmd string, args []string, detect func() (source.Source, error), stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "print the result as JSON")
@@ -60,7 +60,7 @@ func runWrite(cmd string, args []string, cwd string, stdout, stderr io.Writer) i
 	if !ok {
 		return 2
 	}
-	src, err := source.Detect(cwd)
+	src, err := detect()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
