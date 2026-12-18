@@ -28,12 +28,14 @@ const usage = `Usage: plandeck next                              one line per ta
        plandeck help                              this text
 
 All commands but init and help use docs/roadmap.toml in this folder or the nearest parent, or else
-the issues of the GitHub repository of the origin remote (needs gh, logged in).
+the issues of the origin remote's repository: on GitHub (needs gh, logged in) or on GitLab, gitlab.com
+or self-hosted (needs glab, logged in to that host).
 start, stop, done, drop and reopen are checked like check first and refused, exit 1, when the
 result would have a problem. show and these print JSON with --json.
 
-Flags:  --source toml|issues   use this roadmap source instead of detecting it
-        --repo owner/name      use the issues of this GitHub repository
+Flags:  --source toml|issues        use this roadmap source instead of detecting it
+        --repo owner/name           use the issues of this GitHub repository
+        --repo host/group/project   use the issues of this GitLab project
 `
 
 func main() {
