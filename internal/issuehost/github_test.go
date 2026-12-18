@@ -13,6 +13,7 @@ import (
 // reply is one recorded answer of a command: its stdout and how it exited.
 type reply struct {
 	file   string // recorded stdout in testdata/github, "" for none
+	body   string // stdout written by hand, when there is no file
 	code   int    // exit code; 0 = success
 	stderr string
 	err    error // returned as is instead of an exit, e.g. a missing command
@@ -36,7 +37,7 @@ func (r *recorder) run(name string, args ...string) ([]byte, error) {
 	if rp.err != nil {
 		return nil, rp.err
 	}
-	var out []byte
+	out := []byte(rp.body)
 	if rp.file != "" {
 		data, err := os.ReadFile("testdata/github/" + rp.file)
 		if err != nil {

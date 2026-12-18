@@ -200,7 +200,13 @@ func (g *GitHub) Lookup(numbers []int) ([]Issue, error) {
 // query runs one GraphQL query and decodes its response into resp. gh exits 1 on GraphQL errors but still
 // prints the response, so a response that decodes is returned for the caller to judge.
 func (g *GitHub) query(query string, resp any, vars ...string) error {
-	args := append([]string{"api", "graphql", "-f", "query=" + query, "-f", "owner=" + g.owner, "-f", "name=" + g.name}, vars...)
+	return g.graphql(query, resp, append([]string{"-f", "owner=" + g.owner, "-f", "name=" + g.name}, vars...)...)
+}
+
+// graphql runs one GraphQL query or mutation with the variables vars ("-f", "key=value", ...) and decodes
+// its response into resp, as query does.
+func (g *GitHub) graphql(query string, resp any, vars ...string) error {
+	args := append([]string{"api", "graphql", "-f", "query=" + query}, vars...)
 	out, err := g.run("gh", args...)
 	if errors.Is(err, exec.ErrNotFound) {
 		return errors.New("gh not installed: install the GitHub CLI from https://cli.github.com and run gh auth login")
