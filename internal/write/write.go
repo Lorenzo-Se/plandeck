@@ -63,9 +63,9 @@ type Tx interface {
 
 // Result is what a successful write did.
 type Result struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Status string `json:"status"`           // the task's status afterwards, or "dropped"
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Status   string `json:"status"`             // the task's status afterwards, or "dropped"
 	Branch   string `json:"branch,omitempty"`   // start: the branch name that links a worktree to the task
 	NewGroup string `json:"newGroup,omitempty"` // add and edit: the Group the write created
 }
