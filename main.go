@@ -25,7 +25,7 @@ const usage = `Usage: plandeck next                              one line per ta
        plandeck stop <id>                         set a running task open again
        plandeck done <id> [--comment <text>]      mark the task done
        plandeck drop <id> [--reason <text>]       drop a task that will not be done
-       plandeck reopen <id>                       make a done task open again
+       plandeck reopen <id>                       make a done or dropped task open again
        plandeck init                              create docs/roadmap.toml and print the paragraph for AGENTS.md
        plandeck help                              this text
 
@@ -35,7 +35,7 @@ or self-hosted (needs glab, logged in to that host).
 add, edit, start, stop, done, drop and reopen are checked like check first and refused, exit 1,
 when the result would have a problem. show and these print JSON with --json.
 In the issue source a task's id is its issue number (42 or #42): add prints the number of the new
-issue and takes no --id, and a parent is a sub-issue link.
+issue and takes no --id, and a parent is the host's own parent link (on GitHub a sub-issue).
 
 add and edit:  --group <name>        the task's group; a new one is created at the end of the roadmap
                --needs <ids>         tasks it needs, --after <ids> tasks it comes after (edit: adds them)
