@@ -1,0 +1,172 @@
+// Package write is the write layer shared by every Roadmap source (ADR-0004). A write command loads the
+// roadmap fresh, applies its Change to it in memory, checks the result like `plandeck check`, and only then
+// lets the source store the change. Any problem refuses the write and the source stays unchanged.
+package write
+
+import (
+	"fmt"
+
+	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
+)
+
+// Op is what a Change does to its task.
+type Op string
+
+const (
+	Start  Op = "start"  // open -> running
+	Stop   Op = "stop"   // running -> open
+	Done   Op = "done"   // open or running -> done
+	Reopen Op = "reopen" // done -> open
+	Drop   Op = "drop"   // the task leaves the roadmap (TOML source: it is removed)
+)
+
+// Change is one write command's change to one task.
+type Change struct {
+	Op      Op
+	ID      string // the task's id
+	Comment string // done: the comment, drop: the reason; a source without comments drops it
+}
+
+// Store is a Roadmap source that write commands can change.
+type Store interface {
+	// Begin loads the roadmap fresh for one write.
+	Begin() (Tx, error)
+}
+
+// Tx is one write in progress on the roadmap a Store loaded.
+type Tx interface {
+	// Roadmap is the roadmap as loaded and the problems Load would report for it; the write layer refuses
+	// to write while there are any.
+	Roadmap() (roadmap.Roadmap, []string)
+	// Commit stores c in the source. The write layer has applied c to Roadmap and checked the result, after,
+	// which is the roadmap the source must hold once c is stored. Commit stores nothing when it fails.
+	Commit(c Change, after roadmap.Roadmap) error
+}
+
+// Result is what a successful write did.
+type Result struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"`           // the task's status afterwards, or "dropped"
+	Branch string `json:"branch,omitempty"` // start: the branch name that links a worktree to the task
+}
+
+// Refused is a write the write layer did not perform; Problems are complete lines.
+type Refused struct {
+	Problems []string
+}
+
+func (r *Refused) Error() string { return fmt.Sprint(r.Problems) }
+
+func refuse(format string, args ...any) *Refused {
+	return &Refused{Problems: []string{fmt.Sprintf(format, args...)}}
+}
+
+// Do performs c on the roadmap of s. A *Refused error names the problems that stopped it; any other error
+// comes from the source.
+func Do(s Store, c Change) (Result, error) {
+	tx, err := s.Begin()
+	if err != nil {
+		return Result{}, err
+	}
+	before, problems := tx.Roadmap()
+	if len(problems) > 0 {
+		return Result{}, &Refused{Problems: problems}
+	}
+	after, res, refusal := apply(before, c)
+	if refusal != nil {
+		return Result{}, refusal
+	}
+	if problems := roadmap.Check(after); len(problems) > 0 {
+		return Result{}, &Refused{Problems: problems}
+	}
+	if err := tx.Commit(c, after); err != nil {
+		return Result{}, err
+	}
+	return res, nil
+}
+
+// apply returns r with c applied, leaving r unchanged.
+func apply(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
+	r = clone(r)
+	gi, ti, ok := find(r, c.ID)
+	if !ok {
+		return r, Result{}, refuse("unknown task %q", c.ID)
+	}
+	t := &r.Groups[gi].Tasks[ti]
+	res := Result{ID: t.ID, Title: t.Title}
+	switch c.Op {
+	case Start:
+		switch t.Status {
+		case roadmap.Running:
+			return r, res, refuse("%s is already running", t.ID)
+		case roadmap.Done:
+			return r, res, refuse("%s is done (reopen it first)", t.ID)
+		}
+		t.Status = roadmap.Running
+		res.Branch = Branch(t.ID, t.Title)
+	case Stop:
+		if t.Status != roadmap.Running {
+			return r, res, refuse("%s is not running", t.ID)
+		}
+		t.Status = roadmap.Open
+	case Done:
+		if t.Status == roadmap.Done {
+			return r, res, refuse("%s is already done", t.ID)
+		}
+		t.Status = roadmap.Done
+	case Reopen:
+		if t.Status != roadmap.Done {
+			return r, res, refuse("%s is not done", t.ID)
+		}
+		t.Status = roadmap.Open
+	case Drop:
+		g := &r.Groups[gi]
+		g.Tasks = append(g.Tasks[:ti:ti], g.Tasks[ti+1:]...)
+		res.Status = "dropped"
+		return r, res, nil
+	default:
+		return r, res, refuse("unknown change %q", c.Op)
+	}
+	res.Status = string(t.Status)
+	return r, res, nil
+}
+
+func find(r roadmap.Roadmap, id string) (gi, ti int, ok bool) {
+	for gi, g := range r.Groups {
+		for ti, t := range g.Tasks {
+			if t.ID == id {
+				return gi, ti, true
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+// clone copies r deeply, keeping nil slices nil.
+func clone(r roadmap.Roadmap) roadmap.Roadmap {
+	if r.Groups == nil {
+		return r
+	}
+	groups := make([]roadmap.Group, len(r.Groups))
+	for gi, g := range r.Groups {
+		if g.Tasks != nil {
+			tasks := make([]roadmap.Task, len(g.Tasks))
+			for ti, t := range g.Tasks {
+				t.Needs = cloneIDs(t.Needs)
+				t.After = cloneIDs(t.After)
+				tasks[ti] = t
+			}
+			g.Tasks = tasks
+		}
+		groups[gi] = g
+	}
+	return roadmap.Roadmap{Groups: groups}
+}
+
+func cloneIDs(ids []string) []string {
+	if ids == nil {
+		return nil
+	}
+	return append([]string{}, ids...)
+}
