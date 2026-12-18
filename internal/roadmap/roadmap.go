@@ -37,6 +37,7 @@ type Task struct {
 	Needs  []string `toml:"needs"`
 	After  []string `toml:"after"`
 	Note   string   `toml:"note"`
+	PartOf string   `toml:"part_of"` // id of the Parent, "" for none
 }
 
 // Parse decodes data. Problems are complete lines prefixed with display:

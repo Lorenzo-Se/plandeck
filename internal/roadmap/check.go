@@ -59,6 +59,9 @@ func Check(r Roadmap) []string {
 				}
 			}
 		}
+		if _, ok := byID[t.PartOf]; t.PartOf != "" && !ok {
+			add("%s: part_of unknown id %q", id, t.PartOf)
+		}
 		if t.Status == Running || t.Status == Done {
 			for _, dep := range t.Needs {
 				if d, ok := byID[dep]; ok && d.Status != Done {
@@ -68,17 +71,27 @@ func Check(r Roadmap) []string {
 		}
 	}
 
-	for _, cycle := range cycles(order, byID) {
+	deps := func(id string) []string { return append(append([]string{}, byID[id].Needs...), byID[id].After...) }
+	for _, cycle := range cycles(order, byID, deps) {
 		add("cycle: %s", strings.Join(cycle, " -> "))
+	}
+	parent := func(id string) []string {
+		if p := byID[id].PartOf; p != "" {
+			return []string{p}
+		}
+		return nil
+	}
+	for _, cycle := range cycles(order, byID, parent) {
+		add("parent cycle: %s", strings.Join(cycle, " -> "))
 	}
 	return problems
 }
 
 func isSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }
 
-// cycles finds the cycles over needs and after by depth-first search in file order.
-// Each cycle is reported once, starting and ending with the task where the search entered it.
-func cycles(order []string, byID map[string]Task) [][]string {
+// cycles finds the cycles over the edges next gives (ids of unknown tasks are skipped) by depth-first search in
+// file order. Each cycle is reported once, starting and ending with the task where the search entered it.
+func cycles(order []string, byID map[string]Task, next func(id string) []string) [][]string {
 	const (
 		unvisited = iota
 		active
@@ -91,8 +104,7 @@ func cycles(order []string, byID map[string]Task) [][]string {
 	visit = func(id string) {
 		state[id] = active
 		stack = append(stack, id)
-		t := byID[id]
-		for _, dep := range append(append([]string{}, t.Needs...), t.After...) {
+		for _, dep := range next(id) {
 			if _, ok := byID[dep]; !ok {
 				continue
 			}

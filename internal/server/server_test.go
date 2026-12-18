@@ -692,3 +692,50 @@ func TestEventsNoDriftWithoutSessionLogs(t *testing.T) {
 		t.Fatalf("notices without Claude Code session logs: %q", m.Notices)
 	}
 }
+
+// The view shows where a task belongs: its Parent, and on a Parent its children in file order.
+func TestEventsParents(t *testing.T) {
+	_, next := start(t, `[[group]]
+name = "A"
+[[group.task]]
+id = "A.1"
+title = "Garden app"
+status = "done"
+[[group.task]]
+id = "A.2"
+title = "Harvest posts"
+status = "open"
+part_of = "A.1"
+[[group.task]]
+id = "A.3"
+title = "Photo upload"
+status = "open"
+part_of = "A.2"
+[[group.task]]
+id = "A.4"
+title = "Pickup point"
+status = "open"
+part_of = "A.1"
+`)
+	m := next()
+	if len(m.Problems) != 0 {
+		t.Fatalf("problems: %q", m.Problems)
+	}
+	for _, c := range []struct {
+		id, parent string
+		children   []string
+	}{
+		{"A.1", "", []string{"A.2", "A.4"}},
+		{"A.2", "A.1", []string{"A.3"}},
+		{"A.3", "A.2", []string{}},
+		{"A.4", "A.1", []string{}},
+	} {
+		got := task(m, c.id)
+		if got.Parent != c.parent || !reflect.DeepEqual(got.Children, c.children) {
+			t.Errorf("%s: parent %q children %q, want %q %q", c.id, got.Parent, got.Children, c.parent, c.children)
+		}
+	}
+	if s := task(m, "A.2").State; s != roadmap.StateReady {
+		t.Errorf("A.2 under a done Parent: state %s, want ready", s)
+	}
+}
