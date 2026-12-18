@@ -103,6 +103,9 @@ func (l *tomlLive) Poll() bool {
 	return false
 }
 
+// Refresh does nothing: Poll looks at the files on every call anyway.
+func (l *tomlLive) Refresh() {}
+
 // PollWorktrees takes a fresh listing, if any, and then loads the worktree files that changed.
 func (l *tomlLive) PollWorktrees(wts *Worktrees) {
 	if wts != nil {

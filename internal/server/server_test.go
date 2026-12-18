@@ -64,6 +64,13 @@ func serve(t *testing.T, path, query string) func() roadmap.Model {
 // stream serves s, opens /api/events with query and returns a function that waits for the next event.
 func stream(t *testing.T, s *Server, query string) func() roadmap.Model {
 	t.Helper()
+	next, _ := streamAt(t, s, query)
+	return next
+}
+
+// streamAt is stream that also returns the server's URL.
+func streamAt(t *testing.T, s *Server, query string) (next func() roadmap.Model, url string) {
+	t.Helper()
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -112,7 +119,7 @@ func stream(t *testing.T, s *Server, query string) func() roadmap.Model {
 			t.Fatal("no event within 2s")
 			return roadmap.Model{}
 		}
-	}
+	}, ts.URL
 }
 
 func task(m roadmap.Model, id string) roadmap.TaskView {

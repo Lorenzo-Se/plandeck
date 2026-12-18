@@ -41,9 +41,18 @@ const Ungrouped = "Ungrouped"
 // Load reads all open issues, the issues closed within the window, the closed issues an open one depends
 // on, and the closed Parents of open tasks up to the top of their tree.
 func (s *Issues) Load() (roadmap.Roadmap, []string) {
-	issues, err := s.host.Issues(s.now().Add(-window))
+	r, problems, err := s.read()
 	if err != nil {
 		return roadmap.Roadmap{}, []string{err.Error()}
+	}
+	return r, problems
+}
+
+// read is Load that tells the host's failure (err) apart from the problems of the roadmap it read.
+func (s *Issues) read() (roadmap.Roadmap, []string, error) {
+	issues, err := s.host.Issues(s.now().Add(-window))
+	if err != nil {
+		return roadmap.Roadmap{}, nil, err
 	}
 	loaded := map[int]bool{}
 	byNumber := map[int]issuehost.Issue{}
@@ -87,7 +96,7 @@ func (s *Issues) Load() (roadmap.Roadmap, []string) {
 		slices.Sort(missing)
 		more, err := s.host.Lookup(missing)
 		if err != nil {
-			return roadmap.Roadmap{}, []string{err.Error()}
+			return roadmap.Roadmap{}, nil, err
 		}
 		missing = nil
 		for _, i := range more {
@@ -100,7 +109,7 @@ func (s *Issues) Load() (roadmap.Roadmap, []string) {
 	}
 	slices.SortFunc(issues, func(a, b issuehost.Issue) int { return a.Number - b.Number })
 	r, problems := fromIssues(issues)
-	return r, append(problems, roadmap.Check(r)...)
+	return r, append(problems, roadmap.Check(r)...), nil
 }
 
 func taskID(n int) string { return "#" + strconv.Itoa(n) }
@@ -272,34 +281,75 @@ func note(body, url string) string {
 	return strings.TrimSpace(short + " " + url)
 }
 
-// Watch follows the issues for serve. It reads them once, on the first Poll. A worktree on a branch named
-// <number>-… works on task #<number>; worktrees hold no roadmap of their own, so nothing is merged.
+// Watch follows the issues for serve. It reads them on the first Poll, and again every refreshEvery and on
+// Refresh; those later reads run in the background, so a slow host never holds up the worktrees. A worktree
+// on a branch named <number>-… works on task #<number>; worktrees hold no roadmap of their own, so nothing is
+// merged.
 func (s *Issues) Watch() Live { return &issuesLive{src: s, errors: []string{}} }
+
+// refreshEvery is how often serve reads the issues again; webhooks cannot reach serve (ADR-0003).
+const refreshEvery = 30 * time.Second
 
 type issuesLive struct {
 	src *Issues
 
-	mu     sync.Mutex
-	read   bool
-	r      roadmap.Roadmap
-	errors []string
-	labels []string // labels of the worktrees, in git's order
+	mu      sync.Mutex
+	read    bool      // the first read happened
+	reading bool      // a read runs in the background
+	due     time.Time // when the next read is due
+	asked   bool      // Refresh asked for a read
+	r       roadmap.Roadmap
+	errors  []string
+	last    time.Time // when the host last answered; zero before it did
+	failed  error     // why the host did not answer the reads since last; nil when it did
+	labels  []string  // labels of the worktrees, in git's order
 }
 
 func (l *issuesLive) Poll() bool {
-	if l.read {
-		return false
+	l.mu.Lock()
+	first := !l.read
+	start := first || !l.reading && (l.asked || !l.src.now().Before(l.due))
+	if start {
+		l.read, l.reading, l.asked = true, true, false
 	}
-	r, problems := l.src.Load()
+	l.mu.Unlock()
+	switch {
+	case first:
+		l.load()
+	case start:
+		go l.load()
+	}
+	return false
+}
+
+func (l *issuesLive) Refresh() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.read = true
+	l.asked = true
+}
+
+// load reads the issues and keeps what it read. When the host fails after it answered once, the view keeps
+// the last roadmap and tells since when it was not refreshed; there is no copy on disk (ADR-0003).
+func (l *issuesLive) load() {
+	r, problems, err := l.src.read()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.src.now()
+	l.reading, l.due = false, now.Add(refreshEvery)
+	if err != nil && !l.last.IsZero() {
+		l.failed = err
+		return
+	}
+	if err != nil {
+		problems = []string{err.Error()}
+	} else {
+		l.last, l.failed = now, nil
+	}
 	if len(problems) == 0 {
 		l.r, l.errors = r, []string{}
 	} else {
 		l.errors = problems
 	}
-	return false
 }
 
 func (l *issuesLive) PollWorktrees(wts *Worktrees) {
@@ -318,6 +368,10 @@ func (l *issuesLive) PollWorktrees(wts *Worktrees) {
 func (l *issuesLive) View(map[string]bool) View {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	notices := []string{}
+	if l.failed != nil {
+		notices = append(notices, fmt.Sprintf("issues not refreshed since %s: %v", l.last.Format("15:04"), l.failed))
+	}
 	status := statuses(l.r)
 	tasks, runsIn := map[string]string{}, map[string][]string{}
 	for _, label := range l.labels {
@@ -333,7 +387,7 @@ func (l *issuesLive) View(map[string]bool) View {
 	return View{
 		Roadmap:   l.r,
 		Problems:  slices.Clone(l.errors),
-		Notices:   []string{},
+		Notices:   notices,
 		Worktrees: map[string]WorktreeView{},
 		RunsIn:    runsIn,
 		Tasks:     tasks,

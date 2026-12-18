@@ -18,13 +18,27 @@ const (
 	Done   Op = "done"   // open or running -> done
 	Reopen Op = "reopen" // done -> open
 	Drop   Op = "drop"   // the task leaves the roadmap (TOML source: it is removed)
+	Add    Op = "add"    // a new open task at the end of its Group
+	Edit   Op = "edit"   // title, Group, note, Parent or single Dependencies of an open or running task
 )
+
+// Ungrouped is the Group of a task added without one.
+const Ungrouped = "Ungrouped"
 
 // Change is one write command's change to one task.
 type Change struct {
 	Op      Op
 	ID      string // the task's id
 	Comment string // done: the comment, drop: the reason; a source without comments drops it
+
+	// add and edit. A nil field is left as it is by edit and empty (Group: Ungrouped) by add.
+	Title  *string
+	Group  *string // a Group that does not exist yet is created at the end
+	Note   *string // the task's body; "" removes it
+	PartOf *string // the id of the Parent; "" removes it
+
+	Needs, After             []string // add: the task's Dependencies; edit: Dependencies to add
+	RemoveNeeds, RemoveAfter []string // edit: Dependencies to remove
 }
 
 // Store is a Roadmap source that write commands can change.
@@ -41,14 +55,19 @@ type Tx interface {
 	// Commit stores c in the source. The write layer has applied c to Roadmap and checked the result, after,
 	// which is the roadmap the source must hold once c is stored. Commit stores nothing when it fails.
 	Commit(c Change, after roadmap.Roadmap) error
+	// CheckParent tells whether the source can store parent as the Parent of child in after (ADR-0006): nil
+	// when it can, a *Refused naming the limit when it cannot, any other error when it could not tell.
+	// The write layer asks it for every add or edit that gives a task a Parent, after Check.
+	CheckParent(after roadmap.Roadmap, child, parent string) error
 }
 
 // Result is what a successful write did.
 type Result struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Status string `json:"status"`           // the task's status afterwards, or "dropped"
-	Branch string `json:"branch,omitempty"` // start: the branch name that links a worktree to the task
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Status   string `json:"status"`             // the task's status afterwards, or "dropped"
+	Branch   string `json:"branch,omitempty"`   // start: the branch name that links a worktree to the task
+	NewGroup string `json:"newGroup,omitempty"` // add and edit: the Group the write created
 }
 
 // Refused is a write the write layer did not perform; Problems are complete lines.
@@ -80,6 +99,11 @@ func Do(s Store, c Change) (Result, error) {
 	if problems := roadmap.Check(after); len(problems) > 0 {
 		return Result{}, &Refused{Problems: problems}
 	}
+	if c.PartOf != nil && *c.PartOf != "" {
+		if err := tx.CheckParent(after, c.ID, *c.PartOf); err != nil {
+			return Result{}, err
+		}
+	}
 	if err := tx.Commit(c, after); err != nil {
 		return Result{}, err
 	}
@@ -89,6 +113,9 @@ func Do(s Store, c Change) (Result, error) {
 // apply returns r with c applied, leaving r unchanged.
 func apply(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
 	r = clone(r)
+	if c.Op == Add {
+		return add(r, c)
+	}
 	gi, ti, ok := find(r, c.ID)
 	if !ok {
 		return r, Result{}, refuse("unknown task %q", c.ID)
@@ -125,6 +152,8 @@ func apply(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
 		g.Tasks = append(g.Tasks[:ti:ti], g.Tasks[ti+1:]...)
 		res.Status = "dropped"
 		return r, res, nil
+	case Edit:
+		return edit(r, c, gi, ti)
 	default:
 		return r, res, refuse("unknown change %q", c.Op)
 	}

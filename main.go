@@ -18,6 +18,8 @@ import (
 const usage = `Usage: plandeck next                              one line per task that can start now
        plandeck check                             validate the roadmap, exit 1 on problems
        plandeck serve                             open board and graph in the browser, live
+       plandeck add "<title>" --id <id> [flags]   add an open task at the end of its group
+       plandeck edit <id> [flags]                 change an open or running task
        plandeck show <id>                         the task with its dependencies, dependents, parent and children
        plandeck start <id>                        set the task running and print its branch name <id>-<slug>
        plandeck stop <id>                         set a running task open again
@@ -30,8 +32,14 @@ const usage = `Usage: plandeck next                              one line per ta
 All commands but init and help use docs/roadmap.toml in this folder or the nearest parent, or else
 the issues of the origin remote's repository: on GitHub (needs gh, logged in) or on GitLab, gitlab.com
 or self-hosted (needs glab, logged in to that host).
-start, stop, done, drop and reopen are checked like check first and refused, exit 1, when the
-result would have a problem. show and these print JSON with --json.
+add, edit, start, stop, done, drop and reopen are checked like check first and refused, exit 1,
+when the result would have a problem. show and these print JSON with --json.
+
+add and edit:  --group <name>        the task's group; a new one is created at the end of the roadmap
+               --needs <ids>         tasks it needs, --after <ids> tasks it comes after (edit: adds them)
+               --part-of <id|none>   its parent; none removes it
+               --body-file <file>    its body from a file, - for stdin
+edit only:     --title <text>, --remove-needs <ids>, --remove-after <ids>
 
 Flags:  --source toml|issues        use this roadmap source instead of detecting it
         --repo owner/name           use the issues of this GitHub repository
@@ -71,6 +79,8 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 		return initRoadmap(cwd, stdout, stderr)
 	case "start", "stop", "done", "drop", "reopen":
 		return runWrite(cmd, args[1:], detect(cwd, choice, env), stdout, stderr)
+	case "add", "edit":
+		return runTask(cmd, args[1:], cwd, detect(cwd, choice, env), stdout, stderr)
 	case "show":
 		return runShow(args[1:], detect(cwd, choice, env), stdout, stderr)
 	case "next", "check", "serve":
