@@ -33,7 +33,9 @@ export function Branches({ worktrees, onToggle }: { worktrees: WorktreeInfo[]; o
       <PopoverContent align="start" className="max-h-[70vh] w-80 overflow-y-auto p-2">
         <div className="px-2 pt-1 pb-2">
           <p className="text-sm font-medium">Worktrees</p>
-          <p className="text-muted-foreground text-xs">Sessions and changed files per worktree. Check one to include its roadmap.</p>
+          <p className="text-muted-foreground text-xs">
+            Sessions and changed files per worktree.{withRoadmap.length > 0 && " Check one to include its roadmap."}
+          </p>
         </div>
         {worktrees.map((w) => (
           <Row key={w.label} worktree={w} onToggle={onToggle} />
@@ -44,7 +46,6 @@ export function Branches({ worktrees, onToggle }: { worktrees: WorktreeInfo[]; o
 }
 
 function Row({ worktree: w, onToggle }: { worktree: WorktreeInfo; onToggle: (label: string, include: boolean) => void }) {
-  const rest = w.files.length - shown + w.more
   return (
     <div className={w.roadmap ? "hover:bg-accent/60 rounded-md px-2 py-1.5 transition-colors duration-150" : "rounded-md px-2 py-1.5"}>
       <label className={w.roadmap ? "flex cursor-pointer items-center gap-2 text-sm" : "flex items-center gap-2 text-sm"}>
@@ -57,6 +58,7 @@ function Row({ worktree: w, onToggle }: { worktree: WorktreeInfo; onToggle: (lab
           {w.label}
         </span>
         {w.base && <span className="text-muted-foreground text-xs">(this)</span>}
+        {w.task && <span className="text-muted-foreground font-mono text-xs">{w.task}</span>}
         <span className="text-muted-foreground ml-auto shrink-0 text-xs tabular-nums">{summary(w)}</span>
       </label>
       {w.sessions.length > 0 && (
@@ -64,23 +66,30 @@ function Row({ worktree: w, onToggle }: { worktree: WorktreeInfo; onToggle: (lab
           <SessionList sessions={w.sessions} />
         </div>
       )}
-      {w.files.length > 0 && (
-        <ul className="text-muted-foreground mt-1 ml-6 flex flex-col gap-0.5 font-mono text-xs">
-          {w.files.slice(0, shown).map((f) => (
-            <li key={f.path} className="flex min-w-0 gap-1.5" title={f.path}>
-              <span className="w-2 shrink-0">{letter[f.status]}</span>
-              <span className="truncate">{f.path}</span>
-            </li>
-          ))}
-          {rest > 0 && <li className="font-sans">+ {rest} more</li>}
-        </ul>
-      )}
+      <FileList worktree={w} className="mt-1 ml-6" />
     </div>
   )
 }
 
+// FileList lists the first changed files of a worktree.
+export function FileList({ worktree: w, className = "" }: { worktree: WorktreeInfo; className?: string }) {
+  if (w.files.length === 0) return null
+  const rest = w.files.length - shown + w.more
+  return (
+    <ul className={`text-muted-foreground flex flex-col gap-0.5 font-mono text-xs ${className}`}>
+      {w.files.slice(0, shown).map((f) => (
+        <li key={f.path} className="flex min-w-0 gap-1.5" title={f.path}>
+          <span className="w-2 shrink-0">{letter[f.status]}</span>
+          <span className="truncate">{f.path}</span>
+        </li>
+      ))}
+      {rest > 0 && <li className="font-sans">+ {rest} more</li>}
+    </ul>
+  )
+}
+
 // summary words a worktree's changes: "clean" or "3 files · +120 −30" (lines only where git counted them).
-function summary(w: WorktreeInfo): string {
+export function summary(w: WorktreeInfo): string {
   const n = w.files.length + w.more
   if (n === 0) return "clean"
   let added = 0

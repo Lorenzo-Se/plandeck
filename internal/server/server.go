@@ -217,14 +217,14 @@ func (s *Server) model(exclude map[string]bool) []byte {
 		}
 		_, own := v.Worktrees[e.label]
 		own = own && !e.base
-		infos = append(infos, roadmap.WorktreeInfo{Label: e.label, Base: e.base, Roadmap: own, Included: own && !exclude[e.label], Files: files, More: more, Sessions: orEmpty(sessions[e.label])})
+		infos = append(infos, roadmap.WorktreeInfo{Label: e.label, Base: e.base, Roadmap: own, Included: own && !exclude[e.label], Task: v.Tasks[e.label], Files: files, More: more, Sessions: orEmpty(sessions[e.label])})
 	}
 	m := roadmap.Merged{Roadmap: v.Roadmap, Origins: v.Origins, Notices: v.Notices}.Model()
 	link(m.Tasks, v.RunsIn, sessions)
 	m.Problems = v.Problems
 	m.Worktrees = infos
 	if s.active != nil {
-		m.Notices = append(m.Notices, drift.Notices(m.Tasks, s.driftWorktrees(v.Worktrees))...)
+		m.Notices = append(m.Notices, drift.Notices(m.Tasks, v.RunsIn, s.driftWorktrees(v))...)
 	}
 	data, err := json.Marshal(m)
 	if err != nil {
@@ -242,15 +242,20 @@ func orEmpty(sessions []roadmap.Session) []roadmap.Session {
 }
 
 // driftWorktrees describes every worktree for the drift check: the base and worktrees without their own roadmap
-// share the base's tasks, a worktree whose roadmap is merged into the view is checked on its own, any other is
-// not checked. Callers hold s.mu.
-func (s *Server) driftWorktrees(own map[string]source.WorktreeView) []drift.Worktree {
+// share the base's tasks, a worktree whose branch names a task or whose roadmap is merged into the view is
+// checked on its own, any other is not checked. Callers hold s.mu.
+func (s *Server) driftWorktrees(v source.View) []drift.Worktree {
 	wts := make([]drift.Worktree, 0, len(s.all))
 	for _, e := range s.all {
 		kind := drift.Ignored
-		w, hasRoadmap := own[e.label]
+		w, hasRoadmap := v.Worktrees[e.label]
+		_, onTask := v.Tasks[e.label]
 		switch {
-		case e.base || !hasRoadmap:
+		case e.base:
+			kind = drift.Pool
+		case onTask:
+			kind = drift.Own
+		case !hasRoadmap:
 			kind = drift.Pool
 		case w.Merged:
 			kind = drift.Own

@@ -15,14 +15,22 @@ import (
 	"github.com/Lorenzo-Se/plandeck/internal/source"
 )
 
-const usage = `Usage: plandeck next     one line per task that can start now
-       plandeck check    validate the roadmap, exit 1 on problems
-       plandeck serve    open board and graph in the browser, live
-       plandeck init     create docs/roadmap.toml and print the paragraph for AGENTS.md
-       plandeck help     this text
+const usage = `Usage: plandeck next                              one line per task that can start now
+       plandeck check                             validate the roadmap, exit 1 on problems
+       plandeck serve                             open board and graph in the browser, live
+       plandeck show <id>                         the task with its dependencies, dependents, parent and children
+       plandeck start <id>                        set the task running and print its branch name <id>-<slug>
+       plandeck stop <id>                         set a running task open again
+       plandeck done <id> [--comment <text>]      mark the task done
+       plandeck drop <id> [--reason <text>]       drop a task that will not be done
+       plandeck reopen <id>                       make a done task open again
+       plandeck init                              create docs/roadmap.toml and print the paragraph for AGENTS.md
+       plandeck help                              this text
 
-next, check and serve use docs/roadmap.toml in this folder or the nearest parent, or else the
-issues of the GitHub repository of the origin remote (needs gh, logged in).
+All commands but init and help use docs/roadmap.toml in this folder or the nearest parent, or else
+the issues of the GitHub repository of the origin remote (needs gh, logged in).
+start, stop, done, drop and reopen are checked like check first and refused, exit 1, when the
+result would have a problem. show and these print JSON with --json.
 
 Flags:  --source toml|issues   use this roadmap source instead of detecting it
         --repo owner/name      use the issues of this GitHub repository
@@ -59,6 +67,10 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 		return 0
 	case "init":
 		return initRoadmap(cwd, stdout, stderr)
+	case "start", "stop", "done", "drop", "reopen":
+		return runWrite(cmd, args[1:], detect(cwd, choice, env), stdout, stderr)
+	case "show":
+		return runShow(args[1:], detect(cwd, choice, env), stdout, stderr)
 	case "next", "check", "serve":
 	default:
 		fmt.Fprint(stderr, usage)
@@ -94,6 +106,11 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 		}
 	}
 	return 0
+}
+
+// detect returns the detection of the roadmap source, for commands that detect it after parsing their own arguments.
+func detect(cwd string, choice source.Choice, env source.Env) func() (source.Source, error) {
+	return func() (source.Source, error) { return source.Detect(cwd, choice, env) }
 }
 
 // globalFlags takes --source and --repo, as "--flag value" or "--flag=value", out of args. ok is false when

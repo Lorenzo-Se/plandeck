@@ -1,0 +1,103 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+
+	"github.com/Lorenzo-Se/plandeck/internal/source"
+	"github.com/Lorenzo-Se/plandeck/internal/write"
+)
+
+// stateCommands are the write commands that change one task's state: their change and the word that
+// reports it ("A.1 done"). start reports the branch name instead.
+var stateCommands = map[string]struct {
+	op   write.Op
+	verb string
+}{
+	"start":  {write.Start, ""},
+	"stop":   {write.Stop, "stopped"},
+	"done":   {write.Done, "done"},
+	"drop":   {write.Drop, "dropped"},
+	"reopen": {write.Reopen, "reopened"},
+}
+
+// parseTaskArgs parses "<cmd> <id> [flags]", flags before or after the id, into fs; it returns the id.
+func parseTaskArgs(fs *flag.FlagSet, args []string, stderr io.Writer) (string, bool) {
+	var ids []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return "", false
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		ids = append(ids, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	if len(ids) != 1 {
+		fmt.Fprintf(stderr, "usage: plandeck %s <id>\n", fs.Name())
+		return "", false
+	}
+	return ids[0], true
+}
+
+// runWrite runs a write command that changes one task's state (stateCommands).
+func runWrite(cmd string, args []string, detect func() (source.Source, error), stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", false, "print the result as JSON")
+	var comment string
+	switch cmd {
+	case "done":
+		fs.StringVar(&comment, "comment", "", "a comment on the work done")
+	case "drop":
+		fs.StringVar(&comment, "reason", "", "why the task will not be done")
+	}
+	id, ok := parseTaskArgs(fs, args, stderr)
+	if !ok {
+		return 2
+	}
+	src, err := detect()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	store, ok := src.(write.Store)
+	if !ok {
+		fmt.Fprintf(stderr, "this roadmap source cannot be changed by plandeck %s yet\n", cmd)
+		return 1
+	}
+	res, err := write.Do(store, write.Change{Op: stateCommands[cmd].op, ID: id, Comment: comment})
+	if refused, ok := errors.AsType[*write.Refused](err); ok {
+		for _, p := range refused.Problems {
+			fmt.Fprintln(stderr, p)
+		}
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if *asJSON {
+		return printJSON(stdout, res)
+	}
+	if cmd == "start" {
+		fmt.Fprintln(stdout, res.Branch)
+	} else {
+		fmt.Fprintf(stdout, "%s %s\n", res.ID, stateCommands[cmd].verb)
+	}
+	return 0
+}
+
+// printJSON prints v as one line of JSON, with "&", "<" and ">" as they are.
+func printJSON(stdout io.Writer, v any) int {
+	enc := json.NewEncoder(stdout)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return 1
+	}
+	return 0
+}

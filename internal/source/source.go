@@ -59,6 +59,9 @@ type View struct {
 	Worktrees map[string]WorktreeView
 	// RunsIn maps a running task's id to the labels of the worktrees that work on it, in order.
 	RunsIn map[string][]string
+	// Tasks maps the label of a worktree that works on one task to that task's id; nil when worktrees are
+	// tied to tasks through their own roadmap instead.
+	Tasks map[string]string
 }
 
 // WorktreeView is a worktree that holds a roadmap of its own.
