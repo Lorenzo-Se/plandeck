@@ -58,7 +58,12 @@ func start(t *testing.T, content string) (path string, next func() roadmap.Model
 // serve serves the roadmap at path, opens /api/events with query and returns a function that waits for the next event.
 func serve(t *testing.T, path, query string) func() roadmap.Model {
 	t.Helper()
-	s := New(path, "docs/roadmap.toml")
+	return stream(t, New(path, "docs/roadmap.toml"), query)
+}
+
+// stream serves s, opens /api/events with query and returns a function that waits for the next event.
+func stream(t *testing.T, s *Server, query string) func() roadmap.Model {
+	t.Helper()
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	ctx, cancel := context.WithCancel(context.Background())

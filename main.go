@@ -8,10 +8,10 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
 	"github.com/Lorenzo-Se/plandeck/internal/server"
+	"github.com/Lorenzo-Se/plandeck/internal/source"
 )
 
 const usage = `Usage: plandeck next     one line per task that can start now
@@ -50,26 +50,21 @@ func run(args []string, cwd string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	path, ok := find(cwd)
-	if !ok {
-		fmt.Fprintln(stderr, "no docs/roadmap.toml in this folder or above (run plandeck init)")
+	src, err := source.Detect(cwd)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	display, err := filepath.Rel(cwd, path)
-	if err != nil {
-		display = path
-	}
-	display = filepath.ToSlash(display) // messages read docs/roadmap.toml on every system
 	if cmd == "serve" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
-		if err := server.Run(ctx, path, display, stdout); err != nil {
+		if err := server.Run(ctx, src, stdout); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
 		return 0
 	}
-	r, problems := roadmap.Load(path, display)
+	r, problems := src.Load()
 	if len(problems) > 0 {
 		for _, p := range problems {
 			fmt.Fprintln(stderr, p)
@@ -84,17 +79,4 @@ func run(args []string, cwd string, stdout, stderr io.Writer) int {
 		}
 	}
 	return 0
-}
-
-// find returns docs/roadmap.toml in cwd or the nearest parent that has one.
-func find(cwd string) (path string, ok bool) {
-	for dir := cwd; ; dir = filepath.Dir(dir) {
-		path = filepath.Join(dir, "docs", "roadmap.toml")
-		if info, err := os.Stat(path); err == nil && !info.IsDir() {
-			return path, true
-		}
-		if filepath.Dir(dir) == dir {
-			return "", false
-		}
-	}
 }
