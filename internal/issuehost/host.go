@@ -23,6 +23,11 @@ type Issue struct {
 	Reason   string    // why a Dropped issue was closed, as in "closed as not planned"
 	Labels   []string  // label names as on the host
 	ClosedAt time.Time // zero while open
+	// Parent is the number of the issue this one is part of, in the host's own parent link (ADR-0006);
+	// 0 for none, and for a parent outside the repository.
+	Parent int
+	// OutsideParent names a parent outside the repository, as "owner/repo#12"; "" for none.
+	OutsideParent string
 }
 
 // Host is the issue host of one repository.

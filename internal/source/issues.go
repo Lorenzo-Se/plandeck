@@ -38,38 +38,67 @@ const window = 90 * 24 * time.Hour
 // Ungrouped is the last group, of the tasks without a group label.
 const Ungrouped = "Ungrouped"
 
-// Load reads all open issues, the issues closed within the window, and the closed issues an open one
-// depends on.
+// Load reads all open issues, the issues closed within the window, the closed issues an open one depends
+// on, and the closed Parents of open tasks up to the top of their tree.
 func (s *Issues) Load() (roadmap.Roadmap, []string) {
 	issues, err := s.host.Issues(s.now().Add(-window))
 	if err != nil {
 		return roadmap.Roadmap{}, []string{err.Error()}
 	}
 	loaded := map[int]bool{}
+	byNumber := map[int]issuehost.Issue{}
 	for _, i := range issues {
 		loaded[i.Number] = true
+		byNumber[i.Number] = i
 	}
 	var missing []int
+	want := func(n int) {
+		if !loaded[n] {
+			loaded[n] = true
+			missing = append(missing, n)
+		}
+	}
+	// climb walks up the Parents of an open task and asks for the first one not loaded; Lookup continues
+	// from there.
+	climbed := map[int]bool{}
+	climb := func(n int) {
+		for n != 0 && !climbed[n] {
+			climbed[n] = true
+			i, ok := byNumber[n]
+			if !ok {
+				want(n)
+				return
+			}
+			n = i.Parent
+		}
+	}
 	for _, i := range issues {
 		if i.State != issuehost.Open {
 			continue
 		}
 		for _, l := range i.Labels {
-			if _, n, ok := dependency(l); ok && !loaded[n] {
-				loaded[n] = true
-				missing = append(missing, n)
+			if _, n, ok := dependency(l); ok {
+				want(n)
 			}
 		}
+		climb(i.Parent)
 	}
-	if len(missing) > 0 {
+	for len(missing) > 0 {
 		slices.Sort(missing)
 		more, err := s.host.Lookup(missing)
 		if err != nil {
 			return roadmap.Roadmap{}, []string{err.Error()}
 		}
+		missing = nil
+		for _, i := range more {
+			byNumber[i.Number] = i
+			if climbed[i.Number] {
+				climb(i.Parent)
+			}
+		}
 		issues = append(issues, more...)
-		slices.SortFunc(issues, func(a, b issuehost.Issue) int { return a.Number - b.Number })
 	}
+	slices.SortFunc(issues, func(a, b issuehost.Issue) int { return a.Number - b.Number })
 	r, problems := fromIssues(issues)
 	return r, append(problems, roadmap.Check(r)...)
 }
@@ -89,8 +118,10 @@ func dependency(label string) (kind string, n int, ok bool) {
 }
 
 // fromIssues maps issues, ordered by number, to the roadmap. Dropped issues are left out; a dependency of an
-// open task on one is a problem, as are roadmap labels an open task carries in a form plandeck cannot read.
-// A closed task keeps only its dependencies on loaded tasks: the others are history outside the window.
+// open task on one, or an open task that is part of one, is a problem, as are roadmap labels an open task
+// carries in a form plandeck cannot read.
+// A closed task keeps only its dependencies and Parent among loaded tasks: the others are history outside the
+// window.
 func fromIssues(issues []issuehost.Issue) (roadmap.Roadmap, []string) {
 	var problems []string
 	byNumber := map[int]issuehost.Issue{}
@@ -156,6 +187,17 @@ func fromIssues(issues []issuehost.Issue) (roadmap.Roadmap, []string) {
 				}
 			}
 		}
+		// The host's parent link is the Parent (ADR-0006); part-of: labels mean nothing.
+		if i.Parent != 0 {
+			parent, loaded := byNumber[i.Parent]
+			switch {
+			case loaded && parent.State == issuehost.Dropped:
+				problem("part of %s, which was closed as %s", taskID(i.Parent), parent.Reason)
+			case loaded:
+				t.PartOf = taskID(i.Parent)
+			}
+		}
+		t.OutsideParent = i.OutsideParent
 		if group == "" {
 			group = Ungrouped
 		}
@@ -230,7 +272,8 @@ func note(body, url string) string {
 	return strings.TrimSpace(short + " " + url)
 }
 
-// Watch follows the issues for serve. It reads them once, on the first Poll.
+// Watch follows the issues for serve. It reads them once, on the first Poll. A worktree on a branch named
+// <number>-… works on task #<number>; worktrees hold no roadmap of their own, so nothing is merged.
 func (s *Issues) Watch() Live { return &issuesLive{src: s, errors: []string{}} }
 
 type issuesLive struct {
@@ -240,6 +283,7 @@ type issuesLive struct {
 	read   bool
 	r      roadmap.Roadmap
 	errors []string
+	labels []string // labels of the worktrees, in git's order
 }
 
 func (l *issuesLive) Poll() bool {
@@ -258,16 +302,51 @@ func (l *issuesLive) Poll() bool {
 	return false
 }
 
-func (l *issuesLive) PollWorktrees(*Worktrees) {}
+func (l *issuesLive) PollWorktrees(wts *Worktrees) {
+	if wts == nil {
+		return
+	}
+	labels := make([]string, len(wts.List))
+	for i, wt := range wts.List {
+		labels[i] = wt.Label
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.labels = labels
+}
 
 func (l *issuesLive) View(map[string]bool) View {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	status := statuses(l.r)
+	tasks, runsIn := map[string]string{}, map[string][]string{}
+	for _, label := range l.labels {
+		id, ok := branchTask(label)
+		if _, known := status[id]; !ok || !known {
+			continue
+		}
+		tasks[label] = id
+		if status[id] == roadmap.Running {
+			runsIn[id] = append(runsIn[id], label)
+		}
+	}
 	return View{
 		Roadmap:   l.r,
 		Problems:  slices.Clone(l.errors),
 		Notices:   []string{},
 		Worktrees: map[string]WorktreeView{},
-		RunsIn:    map[string][]string{},
+		RunsIn:    runsIn,
+		Tasks:     tasks,
 	}
+}
+
+var branchNumber = regexp.MustCompile(`^([1-9][0-9]*)-`)
+
+// branchTask returns the id of the task a branch named <number>-… works on.
+func branchTask(branch string) (id string, ok bool) {
+	m := branchNumber.FindStringSubmatch(branch)
+	if m == nil {
+		return "", false
+	}
+	return "#" + m[1], true
 }

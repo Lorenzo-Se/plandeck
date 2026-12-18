@@ -22,7 +22,8 @@ func NewGitHub(owner, name string, run Runner) *GitHub {
 	return &GitHub{owner: owner, name: name, run: run}
 }
 
-const issueFields = `number title body url state stateReason closedAt labels(first:100){nodes{name}}`
+const issueFields = `number title body url state stateReason closedAt labels(first:100){nodes{name}} ` +
+	`parent{number repository{nameWithOwner}}`
 
 // The connection never holds pull requests. filterBy.since is the update time: every issue closed since then
 // was updated since then, and Issues keeps those closed in the window.
@@ -49,12 +50,27 @@ type ghIssue struct {
 			Name string `json:"name"`
 		} `json:"nodes"`
 	} `json:"labels"`
+	Parent *struct {
+		Number     int `json:"number"`
+		Repository struct {
+			NameWithOwner string `json:"nameWithOwner"`
+		} `json:"repository"`
+	} `json:"parent"`
 }
 
-func (g ghIssue) issue() Issue {
+// issue maps the GitHub issue of the repository repo ("owner/name").
+func (g ghIssue) issue(repo string) Issue {
 	i := Issue{Number: g.Number, Title: g.Title, Body: g.Body, URL: g.URL, State: Open, Labels: []string{}}
 	for _, l := range g.Labels.Nodes {
 		i.Labels = append(i.Labels, l.Name)
+	}
+	// Sub-issues can come from other repositories; repository names are case-insensitive.
+	if p := g.Parent; p != nil {
+		if strings.EqualFold(p.Repository.NameWithOwner, repo) {
+			i.Parent = p.Number
+		} else {
+			i.OutsideParent = fmt.Sprintf("%s#%d", p.Repository.NameWithOwner, p.Number)
+		}
 	}
 	if g.State == "CLOSED" {
 		i.State = Closed
@@ -70,6 +86,9 @@ func (g ghIssue) issue() Issue {
 	}
 	return i
 }
+
+// repo is the repository as "owner/name".
+func (g *GitHub) repo() string { return g.owner + "/" + g.name }
 
 // gqlError is one entry of a GraphQL response's errors.
 type gqlError struct {
@@ -128,7 +147,7 @@ func (g *GitHub) list(query string, vars ...string) ([]Issue, error) {
 		}
 		conn := resp.Data.Repository.Issues
 		for _, n := range conn.Nodes {
-			issues = append(issues, n.issue())
+			issues = append(issues, n.issue(g.repo()))
 		}
 		if !conn.PageInfo.HasNextPage {
 			return issues, nil
@@ -170,7 +189,7 @@ func (g *GitHub) Lookup(numbers []int) ([]Issue, error) {
 		}
 		for _, n := range chunk {
 			if i := resp.Data.Repository[fmt.Sprintf("i%d", n)]; i != nil {
-				issues = append(issues, i.issue())
+				issues = append(issues, i.issue(g.repo()))
 			}
 		}
 	}
