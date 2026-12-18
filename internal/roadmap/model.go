@@ -59,24 +59,25 @@ type GroupInfo struct {
 }
 
 type TaskView struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	Note         string    `json:"note,omitempty"`
-	Group        string    `json:"group"`
-	Parent       string    `json:"parent,omitempty"` // id of the task this one is part of
-	Children     []string  `json:"children"`         // tasks that are part of this one, file order
-	Status       Status    `json:"status"`
-	State        State     `json:"state"`
-	Needs        []string  `json:"needs"`
-	After        []string  `json:"after"`
-	Ancestors    []string  `json:"ancestors"`    // transitive over needs and after, file order
-	Descendants  []string  `json:"descendants"`  // transitive over needs and after, file order
-	SkippedAfter []string  `json:"skippedAfter"` // after-ids not done while this task is running or done
-	Open         *Position `json:"open"`         // position in the graph without done tasks; nil for done tasks
-	All          Position  `json:"all"`          // position in the graph with all tasks
-	Critical     bool      `json:"critical"`
-	Origins      []Origin  `json:"origins"`  // branches that changed the task
-	Sessions     []Session `json:"sessions"` // live sessions in the worktrees it runs in, newest activity first
+	ID            string    `json:"id"`
+	Title         string    `json:"title"`
+	Note          string    `json:"note,omitempty"`
+	Group         string    `json:"group"`
+	Parent        string    `json:"parent,omitempty"`        // id of the task this one is part of
+	Children      []string  `json:"children"`                // tasks that are part of this one, file order
+	OutsideParent string    `json:"outsideParent,omitempty"` // parent outside the project, as "owner/repo#12": shown, no Parent
+	Status        Status    `json:"status"`
+	State         State     `json:"state"`
+	Needs         []string  `json:"needs"`
+	After         []string  `json:"after"`
+	Ancestors     []string  `json:"ancestors"`    // transitive over needs and after, file order
+	Descendants   []string  `json:"descendants"`  // transitive over needs and after, file order
+	SkippedAfter  []string  `json:"skippedAfter"` // after-ids not done while this task is running or done
+	Open          *Position `json:"open"`         // position in the graph without done tasks; nil for done tasks
+	All           Position  `json:"all"`          // position in the graph with all tasks
+	Critical      bool      `json:"critical"`
+	Origins       []Origin  `json:"origins"`  // branches that changed the task
+	Sessions      []Session `json:"sessions"` // live sessions in the worktrees it runs in, newest activity first
 }
 
 type Position struct {
@@ -157,17 +158,18 @@ func Build(r Roadmap) Model {
 	for _, t := range tasks {
 		v := TaskView{
 			ID: t.ID, Title: t.Title, Note: t.Note, Group: group[t.ID], Status: t.Status,
-			Parent:       t.PartOf,
-			Children:     orEmpty(children[t.ID]),
-			Needs:        orEmpty(t.Needs),
-			After:        orEmpty(t.After),
-			Ancestors:    reach(t.ID, deps, index),
-			Descendants:  reach(t.ID, dependents, index),
-			SkippedAfter: []string{},
-			All:          all[t.ID],
-			Critical:     critNodes[t.ID],
-			Origins:      []Origin{},
-			Sessions:     []Session{},
+			Parent:        t.PartOf,
+			OutsideParent: t.OutsideParent,
+			Children:      orEmpty(children[t.ID]),
+			Needs:         orEmpty(t.Needs),
+			After:         orEmpty(t.After),
+			Ancestors:     reach(t.ID, deps, index),
+			Descendants:   reach(t.ID, dependents, index),
+			SkippedAfter:  []string{},
+			All:           all[t.ID],
+			Critical:      critNodes[t.ID],
+			Origins:       []Origin{},
+			Sessions:      []Session{},
 		}
 		if p, ok := open[t.ID]; ok {
 			v.Open = &p

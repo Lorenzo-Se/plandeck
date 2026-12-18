@@ -258,3 +258,21 @@ func TestCheckGitHubProblems(t *testing.T) {
 		t.Fatalf("next: got %q %q %d", out, errOut, code)
 	}
 }
+
+// Parents are the host's sub-issue links: a part-of: label means nothing, a Parent in another repository is
+// none, and a Dropped Parent with open children is a problem.
+func TestCheckGitHubParents(t *testing.T) {
+	sub := func(i issuehost.Issue, parent int) issuehost.Issue { i.Parent = parent; return i }
+	outside := open(13, "Share recipes", "group:Social")
+	outside.OutsideParent = "acme/recipes#4"
+	issues := append(append([]issuehost.Issue{}, garden...),
+		sub(open(12, "Badges", "group:Social", "part-of:#77"), 9),
+		outside,
+		sub(open(14, "Harvest photos", "group:Social"), 2),
+	)
+	dir, h := github(t, "https://github.com/acme/garden.git", issues...)
+	out, errOut, code := runEnv(h.env(), dir, "check")
+	if out != "" || errOut != "#12: part of #9, which was closed as not planned\n" || code != 1 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}

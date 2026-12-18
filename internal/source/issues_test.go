@@ -96,3 +96,92 @@ func TestIssueNoteIsShortenedBodyAndLink(t *testing.T) {
 		}
 	}
 }
+
+// child returns i as a sub-issue of parent in the same repository.
+func child(i issuehost.Issue, parent int) issuehost.Issue {
+	i.Parent = parent
+	return i
+}
+
+// task finds the task id in r.
+func task(t *testing.T, r roadmap.Roadmap, id string) roadmap.Task {
+	t.Helper()
+	for _, g := range r.Groups {
+		for _, task := range g.Tasks {
+			if task.ID == id {
+				return task
+			}
+		}
+	}
+	t.Fatalf("no task %s in %q", id, layout(r))
+	return roadmap.Task{}
+}
+
+func loadWithProblems(issues ...issuehost.Issue) (roadmap.Roadmap, []string) {
+	src := NewIssues(issuehost.NewFake(issues...), "github.com/acme/garden", "", func() time.Time { return today })
+	return src.Load()
+}
+
+func TestSubIssueHasItsParentIssueAsParent(t *testing.T) {
+	r := load(t,
+		issue(1, issuehost.Open, ""),
+		child(issue(2, issuehost.Open, "", "part-of:#3"), 1), // the part-of label means nothing
+		issue(3, issuehost.Open, ""),
+		issue(4, issuehost.Open, "", "part-of:#1"),
+	)
+	for id, want := range map[string]string{"#1": "", "#2": "#1", "#3": "", "#4": ""} {
+		if got := task(t, r, id).PartOf; got != want {
+			t.Errorf("%s part of %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestParentInAnotherRepositoryIsShownNotCounted(t *testing.T) {
+	i := issue(1, issuehost.Open, "")
+	i.OutsideParent = "octo/elsewhere#12"
+	r := load(t, i)
+	if got := task(t, r, "#1"); got.PartOf != "" || got.OutsideParent != "octo/elsewhere#12" {
+		t.Fatalf("#1 = %+v", got)
+	}
+}
+
+func TestDroppedParentWithOpenChildrenIsAProblem(t *testing.T) {
+	r, problems := loadWithProblems(
+		issue(1, issuehost.Dropped, "2024-01-01"), // outside the window, loaded for its open children
+		child(issue(2, issuehost.Open, ""), 1),
+		child(issue(3, issuehost.Open, "", "running"), 1),
+		child(issue(4, issuehost.Closed, "2026-12-01"), 1), // a done child of a Dropped Parent is history
+	)
+	want := []string{
+		"#2: part of #1, which was closed as not planned",
+		"#3: part of #1, which was closed as not planned",
+	}
+	if !reflect.DeepEqual(problems, want) {
+		t.Fatalf("problems %q", problems)
+	}
+	if got := task(t, r, "#4"); got.PartOf != "" {
+		t.Fatalf("#4 = %+v", got)
+	}
+}
+
+func TestClosedParentsOfOpenTasksAreLoadedWhateverTheirAgeAndDepth(t *testing.T) {
+	r := load(t,
+		issue(1, issuehost.Closed, "2024-01-01"),           // grandparent, outside the window
+		child(issue(2, issuehost.Closed, "2024-02-01"), 1), // parent, outside the window
+		child(issue(3, issuehost.Open, ""), 2),             // open task
+		issue(4, issuehost.Closed, "2024-03-01"),           // parent only of a closed task: not loaded
+		child(issue(5, issuehost.Closed, "2026-12-01"), 4), // closed in the window
+		child(issue(6, issuehost.Closed, "2026-12-01"), 3), // closed child of an open parent
+		issue(7, issuehost.Closed, "2024-04-01"),           // grandparent of #9, outside the window
+		child(issue(8, issuehost.Closed, "2026-12-02"), 7), // parent of #9, closed in the window
+		child(issue(9, issuehost.Open, ""), 8),
+	)
+	if got := layout(r); !reflect.DeepEqual(got, []string{"Ungrouped: #1=done #2=done #3=open #5=done #6=done #7=done #8=done #9=open"}) {
+		t.Fatalf("got %q", got)
+	}
+	for id, want := range map[string]string{"#2": "#1", "#3": "#2", "#5": "", "#6": "#3", "#8": "#7", "#9": "#8"} {
+		if got := task(t, r, id).PartOf; got != want {
+			t.Errorf("%s part of %q, want %q", id, got, want)
+		}
+	}
+}

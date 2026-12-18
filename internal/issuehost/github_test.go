@@ -212,3 +212,37 @@ func TestGitHubErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestGitHubParentsFromSubIssues(t *testing.T) {
+	gh, rec := github(t, reply{file: "open.json"}, reply{file: "closed.json"})
+	issues, err := gh.Issues(longAgo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := byNumber(issues, 18); i.Parent != 6 || i.OutsideParent != "" {
+		t.Fatalf("#18 = %+v", i)
+	}
+	if i := byNumber(issues, 6); i.Parent != 0 || i.OutsideParent != "" {
+		t.Fatalf("#6 = %+v", i)
+	}
+	for _, c := range rec.calls {
+		if !strings.Contains(arg(c, "query"), "parent{number repository{nameWithOwner}}") {
+			t.Fatalf("query %q asks for no parent", arg(c, "query"))
+		}
+	}
+}
+
+func TestGitHubParentInAnotherRepositoryIsOutside(t *testing.T) {
+	gh, _ := github(t, reply{file: "lookup-parents.json"})
+	issues, err := gh.Lookup([]int{30, 31})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := byNumber(issues, 30); i.Parent != 0 || i.OutsideParent != "octo/elsewhere#12" {
+		t.Fatalf("#30 = %+v", i)
+	}
+	// Repository names on GitHub are case-insensitive.
+	if i := byNumber(issues, 31); i.Parent != 30 || i.OutsideParent != "" {
+		t.Fatalf("#31 = %+v", i)
+	}
+}
