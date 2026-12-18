@@ -26,6 +26,12 @@ var stateCommands = map[string]struct {
 
 // parseTaskArgs parses "<cmd> <id> [flags]", flags before or after the id, into fs; it returns the id.
 func parseTaskArgs(fs *flag.FlagSet, args []string, stderr io.Writer) (string, bool) {
+	return parseOneArg(fs, args, fmt.Sprintf("usage: plandeck %s <id>", fs.Name()), stderr)
+}
+
+// parseOneArg parses "<cmd> <arg> [flags]", flags before or after the argument, into fs; it returns the
+// argument, or prints usage when there is not exactly one.
+func parseOneArg(fs *flag.FlagSet, args []string, usage string, stderr io.Writer) (string, bool) {
 	var ids []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -38,7 +44,7 @@ func parseTaskArgs(fs *flag.FlagSet, args []string, stderr io.Writer) (string, b
 		args = fs.Args()[1:]
 	}
 	if len(ids) != 1 {
-		fmt.Fprintf(stderr, "usage: plandeck %s <id>\n", fs.Name())
+		fmt.Fprintln(stderr, usage)
 		return "", false
 	}
 	return ids[0], true
