@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"runtime"
@@ -39,6 +40,7 @@ type Server struct {
 	active   map[string]int    // worktree root → live sessions in it; nil when logs is missing: no drift check
 	polls    int
 	subs     map[chan []byte]*sub
+	wake     chan struct{} // a refresh was asked for: poll now rather than on the next tick
 }
 
 // entry is one worktree as the view lists it.
@@ -65,7 +67,7 @@ func New(path, display string) *Server {
 
 // Open serves the roadmap of src.
 func Open(src source.Source) *Server {
-	s := &Server{src: src, live: src.Watch(), subs: map[chan []byte]*sub{}}
+	s := &Server{src: src, live: src.Watch(), subs: map[chan []byte]*sub{}, wake: make(chan struct{}, 1)}
 	if dir, err := session.ProjectsDir(); err == nil {
 		s.logs, s.reader = dir, session.NewReader(dir)
 	}
@@ -82,10 +84,22 @@ func (s *Server) Watch(ctx context.Context, every time.Duration) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.wake:
+			s.poll(false) // keeps the worktrees' rhythm
+			continue
 		case <-tick.C:
 		}
 		s.polls++
 		s.poll(s.polls%listEvery == 0)
+	}
+}
+
+// refresh asks the source to read the roadmap again and polls at once.
+func (s *Server) refresh() {
+	s.live.Refresh()
+	select {
+	case s.wake <- struct{}{}:
+	default: // a poll is asked for already
 	}
 }
 
@@ -273,7 +287,39 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServerFS(dist))
 	mux.HandleFunc("/api/events", s.events)
+	mux.HandleFunc("POST /api/reload", s.reload)
+	mux.HandleFunc("POST /api/refresh", s.focus)
 	return localOnly(mux)
+}
+
+// focus answers the view when its tab gains focus: the roadmap is read again at once. The view sends the
+// custom header viewHeader, which pages of other sites cannot send without asking first.
+func (s *Server) focus(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get(viewHeader) != "focus" {
+		http.Error(w, "plandeck refreshes for its own view only", http.StatusForbidden)
+		return
+	}
+	s.refresh()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// viewHeader marks the view's refresh request when its tab gains focus.
+const viewHeader = "Plandeck-Refresh"
+
+// projectHeader names the project a reload request is meant for: its source's key, query-escaped since a
+// key may be a path with any characters. Being a custom header, it also keeps pages of other sites from
+// sending the request: the browser would have to ask first, and serve does not answer.
+const projectHeader = "Plandeck-Project"
+
+// reload answers a reload request of a write command (ADR-0005): when it names this project, the roadmap is
+// read again at once.
+func (s *Server) reload(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get(projectHeader) != url.QueryEscape(s.src.Key()) {
+		http.Error(w, "plandeck serves another project here", http.StatusConflict)
+		return
+	}
+	s.refresh()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // localOnly answers only requests addressed to this machine by name or address, so a page on another site whose
@@ -329,15 +375,47 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// listen takes a local port from 20000-29999 derived from the source's key, so a project keeps its address
-// (and the browser its settings for it) across starts; if that port is taken, any free one.
-func listen(key string) (net.Listener, error) {
+// Address is the local address serve takes for the project whose source has key: a port from 20000-29999
+// derived from the key, so a project keeps its address (and the browser its settings for it) across starts.
+func Address(key string) string {
 	h := fnv.New32a()
 	h.Write([]byte(key))
-	if ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 20000+h.Sum32()%10000)); err == nil {
+	return fmt.Sprintf("127.0.0.1:%d", 20000+h.Sum32()%10000)
+}
+
+// listen takes the project's Address; if that port is taken, any free one.
+func listen(key string) (net.Listener, error) {
+	if ln, err := net.Listen("tcp", Address(key)); err == nil {
 		return ln, nil
 	}
 	return net.Listen("tcp", "127.0.0.1:0")
+}
+
+// Reload asks a serve of the project whose source has key, running on this machine, to read the roadmap again
+// at once, after a write command changed it. It is silent when none runs: the view then shows the change
+// whenever it starts. A serve that had to take another port than Address misses the request and shows the
+// change on its next refresh.
+func Reload(key string) {
+	reload("http://"+Address(key), key) // nothing to tell when no serve runs
+}
+
+// reload sends the reload request to the serve at url.
+func reload(serveURL, key string) error {
+	req, err := http.NewRequest("POST", serveURL+"/api/reload", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set(projectHeader, url.QueryEscape(key))
+	client := http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("reload: %s", resp.Status)
+	}
+	return nil
 }
 
 // Run serves the view of src on the project's local port, opens it in the browser and serves until ctx ends.
@@ -346,9 +424,9 @@ func Run(ctx context.Context, src source.Source, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	url := "http://" + ln.Addr().String()
-	fmt.Fprintf(out, "plandeck: %s\n", url)
-	cmd := browserCommand(runtime.GOOS, url)
+	addr := "http://" + ln.Addr().String()
+	fmt.Fprintf(out, "plandeck: %s\n", addr)
+	cmd := browserCommand(runtime.GOOS, addr)
 	go exec.Command(cmd[0], cmd[1:]...).Run() // without a browser the URL above is enough
 
 	s := Open(src)

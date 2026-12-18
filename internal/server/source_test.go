@@ -24,6 +24,7 @@ type fakeLive struct{ f fakeSource }
 
 func (l fakeLive) Poll() bool                      { return false }
 func (l fakeLive) PollWorktrees(*source.Worktrees) {}
+func (l fakeLive) Refresh()                        {}
 func (l fakeLive) View(map[string]bool) source.View {
 	return source.View{Roadmap: l.f.r, Problems: []string{}, Notices: l.f.notices}
 }

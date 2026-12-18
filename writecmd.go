@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/Lorenzo-Se/plandeck/internal/server"
 	"github.com/Lorenzo-Se/plandeck/internal/source"
 	"github.com/Lorenzo-Se/plandeck/internal/write"
 )
@@ -70,7 +71,7 @@ func runWrite(cmd string, args []string, detect func() (source.Source, error), s
 		fmt.Fprintf(stderr, "this roadmap source cannot be changed by plandeck %s yet\n", cmd)
 		return 1
 	}
-	res, err := write.Do(store, write.Change{Op: stateCommands[cmd].op, ID: id, Comment: comment})
+	res, err := change(src, store, write.Change{Op: stateCommands[cmd].op, ID: id, Comment: comment})
 	if refused, ok := errors.AsType[*write.Refused](err); ok {
 		for _, p := range refused.Problems {
 			fmt.Fprintln(stderr, p)
@@ -90,6 +91,16 @@ func runWrite(cmd string, args []string, detect func() (source.Source, error), s
 		fmt.Fprintf(stdout, "%s %s\n", res.ID, stateCommands[cmd].verb)
 	}
 	return 0
+}
+
+// change is the write path of every write command: it makes the change through the write layer and then
+// asks a running serve of the project to show it at once.
+func change(src source.Source, store write.Store, c write.Change) (write.Result, error) {
+	res, err := write.Do(store, c)
+	if err == nil {
+		server.Reload(src.Key())
+	}
+	return res, err
 }
 
 // printJSON prints v as one line of JSON, with "&", "<" and ">" as they are.

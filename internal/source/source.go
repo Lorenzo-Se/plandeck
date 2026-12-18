@@ -41,6 +41,9 @@ type Live interface {
 	PollWorktrees(wts *Worktrees)
 	// View returns the roadmap as the view shows it, leaving out the worktrees exclude names.
 	View(exclude map[string]bool) View
+	// Refresh asks for the roadmap to be read again on the next Poll, even when the source would wait
+	// longer; it may be called from any goroutine.
+	Refresh()
 }
 
 // Worktrees is a listing of the git worktrees of the project's repository.
