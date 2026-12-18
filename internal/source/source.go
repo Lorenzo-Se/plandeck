@@ -4,8 +4,15 @@ package source
 
 import (
 	"errors"
+	"fmt"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Lorenzo-Se/plandeck/internal/issuehost"
 
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
 	"github.com/Lorenzo-Se/plandeck/internal/worktree"
@@ -62,19 +69,100 @@ type WorktreeView struct {
 // ErrNone says that no roadmap source applies to the folder.
 var ErrNone = errors.New("no docs/roadmap.toml in this folder or above (run plandeck init)")
 
-// Detect returns the roadmap source of the project that holds cwd: docs/roadmap.toml in cwd or the nearest
-// parent that has one. Without one it returns ErrNone.
-func Detect(cwd string) (Source, error) {
-	path, ok := find(cwd)
-	if !ok {
+// Choice is what the command line chose: --source (toml, issues) and --repo (owner/name). Empty fields leave
+// the choice to the detection.
+type Choice struct {
+	Source string
+	Repo   string
+}
+
+// Env is what the detection takes from outside: how to reach an issue host, and the clock.
+type Env struct {
+	GitHub func(owner, name string) issuehost.Host // nil: gh on this machine
+	Now    func() time.Time                        // nil: time.Now
+}
+
+// Detect returns the roadmap source of the project that holds cwd (ADR-0001): docs/roadmap.toml in cwd or the
+// nearest parent that has one; else the issues of a GitHub origin remote; else ErrNone. --source and --repo
+// override: --repo always means the issues of that repository.
+func Detect(cwd string, choice Choice, env Env) (Source, error) {
+	switch choice.Source {
+	case "", "toml", "issues":
+	default:
+		return nil, fmt.Errorf("--source must be toml or issues, not %q", choice.Source)
+	}
+	if choice.Source == "toml" && choice.Repo != "" {
+		return nil, errors.New("--repo names the repository of the issue source; it does not go with --source toml")
+	}
+	if choice.Source != "issues" && choice.Repo == "" {
+		if path, ok := find(cwd); ok {
+			display, err := filepath.Rel(cwd, path)
+			if err != nil {
+				display = path
+			}
+			display = filepath.ToSlash(display) // messages read docs/roadmap.toml on every system
+			return NewTOML(path, display), nil
+		}
+		if choice.Source == "toml" {
+			return nil, ErrNone
+		}
+	}
+	var owner, name string
+	if choice.Repo != "" {
+		var ok bool
+		if owner, name, ok = strings.Cut(choice.Repo, "/"); !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+			return nil, fmt.Errorf("--repo must be owner/name, not %q", choice.Repo)
+		}
+	} else if owner, name = originOnGitHub(cwd); owner == "" {
+		if choice.Source == "issues" {
+			return nil, errors.New("no GitHub origin remote here: name the repository with --repo owner/name")
+		}
 		return nil, ErrNone
 	}
-	display, err := filepath.Rel(cwd, path)
-	if err != nil {
-		display = path
+	open := env.GitHub
+	if open == nil {
+		open = func(owner, name string) issuehost.Host { return issuehost.NewGitHub(owner, name, issuehost.Exec) }
 	}
-	display = filepath.ToSlash(display) // messages read docs/roadmap.toml on every system
-	return NewTOML(path, display), nil
+	now := env.Now
+	if now == nil {
+		now = time.Now
+	}
+	return NewIssues(open(owner, name), "github.com/"+owner+"/"+name, cwd, now), nil
+}
+
+// originOnGitHub returns the repository of the origin remote of the git repository that holds cwd, or empty
+// strings when there is none or it is not on github.com.
+func originOnGitHub(cwd string) (owner, name string) {
+	out, err := exec.Command("git", "-C", cwd, "remote", "get-url", "origin").Output()
+	if err != nil {
+		return "", ""
+	}
+	host, path, ok := remoteHostPath(strings.TrimSpace(string(out)))
+	if !ok || !strings.EqualFold(host, "github.com") {
+		return "", ""
+	}
+	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
+	owner, name, ok = strings.Cut(path, "/")
+	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+		return "", ""
+	}
+	return owner, name
+}
+
+// remoteHostPath splits a git remote URL into host and path: scheme://[user@]host[:port]/path, or the scp-like
+// [user@]host:path.
+func remoteHostPath(remote string) (host, path string, ok bool) {
+	if u, err := url.Parse(remote); err == nil && u.Scheme != "" && u.Host != "" {
+		return u.Hostname(), u.Path, true
+	}
+	hostPart, path, ok := strings.Cut(remote, ":")
+	if !ok || strings.Contains(hostPart, "/") {
+		return "", "", false
+	}
+	if _, after, found := strings.Cut(hostPart, "@"); found {
+		hostPart = after
+	}
+	return hostPart, path, hostPart != ""
 }
 
 // find returns docs/roadmap.toml in cwd or the nearest parent that has one.

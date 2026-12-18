@@ -1,0 +1,260 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Lorenzo-Se/plandeck/internal/issuehost"
+	"github.com/Lorenzo-Se/plandeck/internal/source"
+)
+
+// today is the date the issue source tests run on; its 90-day window starts on 2026-09-19.
+var today = time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+
+func day(s string) time.Time {
+	d, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		panic(err)
+	}
+	return d
+}
+
+func open(n int, title string, labels ...string) issuehost.Issue {
+	return issuehost.Issue{Number: n, Title: title, State: issuehost.Open, Labels: labels}
+}
+
+func closed(n int, title, on string, labels ...string) issuehost.Issue {
+	return issuehost.Issue{Number: n, Title: title, State: issuehost.Closed, ClosedAt: day(on), Labels: labels}
+}
+
+func dropped(n int, title, on string, labels ...string) issuehost.Issue {
+	return issuehost.Issue{Number: n, Title: title, State: issuehost.Dropped, Reason: "not planned", ClosedAt: day(on), Labels: labels}
+}
+
+// garden is a GitHub project: Social has the lowest open issue (#2), so it comes before Accounts, which holds
+// #1; #6 has no group. #10 was closed long ago but #11 needs it; #9 was dropped; a pull request never shows.
+var garden = []issuehost.Issue{
+	closed(1, "Sign-up form", "2026-12-01", "group:Accounts"),
+	open(2, "Post a harvest", "group:Social"),
+	open(3, "Password reset", "group:Accounts", "needs:#1"),
+	open(4, "Profile page", "group:Accounts", "running"),
+	open(5, "Comment on a harvest", "group:Social", "needs:#4"),
+	open(6, "Fix the footer", "bug"),
+	open(8, "Delete the account", "group:Accounts", "after:#1"),
+	dropped(9, "Login with a magic link", "2026-11-01", "group:Accounts"),
+	closed(10, "Pick a database", "2025-01-10", "group:Accounts"),
+	open(11, "Store the profiles", "group:Accounts", "needs:#10"),
+}
+
+const gardenNext = "#2  Post a harvest\n" +
+	"#3  Password reset\n" +
+	"#8  Delete the account\n" +
+	"#11  Store the profiles\n" +
+	"#6  Fix the footer\n"
+
+// hosts opens fake GitHub hosts and records which repositories were opened.
+type hosts struct {
+	byRepo map[string]*issuehost.Fake
+	opened []string
+}
+
+func (h *hosts) env() source.Env {
+	return source.Env{
+		GitHub: func(owner, name string) issuehost.Host {
+			repo := owner + "/" + name
+			h.opened = append(h.opened, repo)
+			if f, ok := h.byRepo[repo]; ok {
+				return f
+			}
+			return issuehost.NewFake()
+		},
+		Now: func() time.Time { return today },
+	}
+}
+
+// github creates a git repository whose origin is remote and a fake host for acme/garden that holds issues.
+func github(t *testing.T, remote string, issues ...issuehost.Issue) (string, *hosts) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", dir}, {"-C", dir, "remote", "add", "origin", remote}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return dir, &hosts{byRepo: map[string]*issuehost.Fake{"acme/garden": issuehost.NewFake(issues...)}}
+}
+
+func runEnv(env source.Env, cwd string, args ...string) (stdout, stderr string, code int) {
+	var out, errOut bytes.Buffer
+	code = runWith(env, args, cwd, &out, &errOut)
+	return out.String(), errOut.String(), code
+}
+
+func TestNextFromGitHubIssues(t *testing.T) {
+	dir, h := github(t, "https://github.com/acme/garden.git", garden...)
+	out, errOut, code := runEnv(h.env(), dir, "next")
+	if out != gardenNext || errOut != "" || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+	if len(h.opened) != 1 || h.opened[0] != "acme/garden" {
+		t.Fatalf("opened %q", h.opened)
+	}
+}
+
+func TestGitHubRemoteForms(t *testing.T) {
+	for _, remote := range []string{
+		"https://github.com/acme/garden",
+		"git@github.com:acme/garden.git",
+		"ssh://git@github.com/acme/garden.git",
+		"https://GitHub.com/acme/garden/",
+	} {
+		dir, h := github(t, remote, garden...)
+		if out, errOut, code := runEnv(h.env(), dir, "next"); out != gardenNext || code != 0 {
+			t.Fatalf("%s: got %q %q %d", remote, out, errOut, code)
+		}
+	}
+}
+
+func TestNextFromGitHubSubfolder(t *testing.T) {
+	dir, h := github(t, "https://github.com/acme/garden.git", garden...)
+	sub := filepath.Join(dir, "web", "src")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, code := runEnv(h.env(), sub, "next"); out != gardenNext || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+// docs/roadmap.toml wins over the GitHub remote, unless --source or --repo say otherwise.
+func TestTOMLBeforeIssues(t *testing.T) {
+	dir, h := github(t, "https://github.com/acme/garden.git", garden...)
+	data, err := os.ReadFile("testdata/gardenshare/docs/roadmap.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "docs", "roadmap.toml"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, code := runEnv(h.env(), dir, "next"); out != gardenshareNext || code != 0 || len(h.opened) != 0 {
+		t.Fatalf("detected: got %q %q %d, opened %q", out, errOut, code, h.opened)
+	}
+	for _, args := range [][]string{{"--source", "issues", "next"}, {"next", "--source=issues"}} {
+		if out, errOut, code := runEnv(h.env(), dir, args...); out != gardenNext || code != 0 {
+			t.Fatalf("%q: got %q %q %d", args, out, errOut, code)
+		}
+	}
+	if out, errOut, code := runEnv(h.env(), dir, "next", "--source", "toml"); out != gardenshareNext || code != 0 {
+		t.Fatalf("--source toml: got %q %q %d", out, errOut, code)
+	}
+}
+
+func TestRepoFlag(t *testing.T) {
+	dir, h := github(t, "https://github.com/someone/garden-fork.git")
+	h.byRepo["acme/garden"] = issuehost.NewFake(garden...)
+	for _, args := range [][]string{{"next", "--repo", "acme/garden"}, {"--repo=acme/garden", "next"}} {
+		h.opened = nil
+		if out, errOut, code := runEnv(h.env(), dir, args...); out != gardenNext || code != 0 {
+			t.Fatalf("%q: got %q %q %d", args, out, errOut, code)
+		}
+		if len(h.opened) != 1 || h.opened[0] != "acme/garden" {
+			t.Fatalf("opened %q", h.opened)
+		}
+	}
+	// --repo needs no git repository at all.
+	if out, errOut, code := runEnv(h.env(), t.TempDir(), "next", "--repo", "acme/garden"); out != gardenNext || code != 0 {
+		t.Fatalf("outside git: got %q %q %d", out, errOut, code)
+	}
+}
+
+func TestNoRoadmapSource(t *testing.T) {
+	plain := t.TempDir()
+	gitlab, h := github(t, "https://gitlab.com/acme/garden.git")
+	noOrigin := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", noOrigin).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	const none = "no docs/roadmap.toml in this folder or above (run plandeck init)\n"
+	for _, tc := range []struct {
+		dir  string
+		args []string
+		want string
+	}{
+		{plain, []string{"next"}, none},
+		{noOrigin, []string{"next"}, none},
+		{gitlab, []string{"check"}, none},
+		{plain, []string{"next", "--source", "toml"}, none},
+		{plain, []string{"next", "--source", "issues"}, "no GitHub origin remote here: name the repository with --repo owner/name\n"},
+		{gitlab, []string{"next", "--source", "issues"}, "no GitHub origin remote here: name the repository with --repo owner/name\n"},
+		{plain, []string{"next", "--source", "jira"}, "--source must be toml or issues, not \"jira\"\n"},
+		{plain, []string{"next", "--repo", "garden"}, "--repo must be owner/name, not \"garden\"\n"},
+		{plain, []string{"next", "--repo", "acme/garden", "--source", "toml"}, "--repo names the repository of the issue source; it does not go with --source toml\n"},
+	} {
+		out, errOut, code := runEnv(h.env(), tc.dir, tc.args...)
+		if out != "" || errOut != tc.want || code != 1 {
+			t.Errorf("%q: got %q %q %d", tc.args, out, errOut, code)
+		}
+	}
+	if len(h.opened) != 0 {
+		t.Fatalf("opened %q", h.opened)
+	}
+}
+
+func TestFlagWithoutValue(t *testing.T) {
+	out, errOut, code := runEnv(source.Env{}, t.TempDir(), "next", "--repo")
+	if out != "" || !strings.Contains(errOut, "plandeck next") || code != 2 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+func TestIssueHostProblem(t *testing.T) {
+	dir, h := github(t, "git@github.com:acme/garden.git", garden...)
+	h.byRepo["acme/garden"].Fail(errors.New("gh not logged in: run gh auth login"))
+	for _, cmd := range []string{"next", "check"} {
+		out, errOut, code := runEnv(h.env(), dir, cmd)
+		if out != "" || errOut != "gh not logged in: run gh auth login\n" || code != 1 {
+			t.Fatalf("%s: got %q %q %d", cmd, out, errOut, code)
+		}
+	}
+}
+
+func TestCheckGitHubValid(t *testing.T) {
+	dir, h := github(t, "https://github.com/acme/garden.git", garden...)
+	if out, errOut, code := runEnv(h.env(), dir, "check"); out != "" || errOut != "" || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+// check reports what was done to the issues outside plandeck.
+func TestCheckGitHubProblems(t *testing.T) {
+	issues := append(append([]issuehost.Issue{}, garden...),
+		open(12, "Badges", "group:Social", "needs:#9", "after:#9", "needs::#4", "needs:#99"),
+		open(13, "Weekly digest", "group:Social", "running", "needs:#2", "group:Mail", "group:"),
+		dropped(14, "Old badges", "2026-12-02", "needs:#9", "needs:x"),
+		closed(15, "Newsletter", "2026-12-03", "group:Mail", "needs:#77", "group:Social"),
+	)
+	dir, h := github(t, "https://github.com/acme/garden.git", issues...)
+	out, errOut, code := runEnv(h.env(), dir, "check")
+	want := "#12: needs #9, which was closed as not planned\n" +
+		"#12: after #9, which was closed as not planned\n" +
+		"#12: label \"needs::#4\" is not needs:#<number>\n" +
+		"#13: labels group:Social and group:Mail, but a task has one group\n" +
+		"#13: label \"group:\" names no group\n" +
+		"#12: needs unknown id \"#99\"\n" +
+		"#13: running but needs #2, which is not done\n"
+	if out != "" || errOut != want || code != 1 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+	if out, errOut, code := runEnv(h.env(), dir, "next"); out != "" || errOut != want || code != 1 {
+		t.Fatalf("next: got %q %q %d", out, errOut, code)
+	}
+}
