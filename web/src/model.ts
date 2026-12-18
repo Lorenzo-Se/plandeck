@@ -76,6 +76,8 @@ export type TaskView = {
   title: string
   note?: string
   group: string
+  parent?: string // id of the task this one is part of
+  children: string[] // tasks that are part of this one, file order
   status: Status
   state: State
   needs: string[]

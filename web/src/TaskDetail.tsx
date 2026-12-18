@@ -27,12 +27,25 @@ export function TaskDetail({ model, id, onClose }: { model: Model; id: string; o
           </Button>
         </CardAction>
       </CardHeader>
-      {(task.note || plan || task.needs.length > 0 || task.after.length > 0 || task.origins.length > 0 || task.sessions.length > 0) && (
+      {(task.note ||
+        plan ||
+        task.parent ||
+        task.children.length > 0 ||
+        task.needs.length > 0 ||
+        task.after.length > 0 ||
+        task.origins.length > 0 ||
+        task.sessions.length > 0) && (
         <CardContent className="flex flex-col gap-2.5 px-4 text-sm">
           {task.note && (
             <p className="leading-relaxed">
               <Inline text={task.note} />
             </p>
+          )}
+          {(task.parent || task.children.length > 0) && (
+            <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
+              {task.parent && <Deps label="part of" ids={[task.parent]} states={stateMap(model)} />}
+              {task.children.length > 0 && <Deps label="children" ids={task.children} states={stateMap(model)} />}
+            </div>
           )}
           {(task.needs.length > 0 || task.after.length > 0) && (
             <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">

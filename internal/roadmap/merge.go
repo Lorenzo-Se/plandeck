@@ -17,7 +17,7 @@ type Origin struct {
 	Branch string   `json:"branch"`
 	New    bool     `json:"new,omitempty"`
 	Status Status   `json:"status,omitempty"` // set when the branch changed the status
-	Fields []string `json:"fields"`           // changed among "title", "note", "group", "needs", "after", in this order
+	Fields []string `json:"fields"`           // changed among "title", "note", "group", "part_of", "needs", "after", in this order
 }
 
 type Merged struct {
@@ -111,7 +111,7 @@ func index(r Roadmap) (map[string]placed, []string) {
 // same reports whether two versions of a task are equal, needs and after compared as sets.
 func same(a, b placed) bool {
 	return a.group == b.group && a.task.Status == b.task.Status && a.task.Title == b.task.Title &&
-		a.task.Note == b.task.Note && sameSet(a.task.Needs, b.task.Needs) && sameSet(a.task.After, b.task.After)
+		a.task.Note == b.task.Note && a.task.PartOf == b.task.PartOf && sameSet(a.task.Needs, b.task.Needs) && sameSet(a.task.After, b.task.After)
 }
 
 func sameSet(a, b []string) bool {
@@ -258,7 +258,7 @@ type fieldValue struct{ name, value string }
 
 // fieldsOf returns the fields a branch can change on its own, other than status and dependencies.
 func fieldsOf(p placed) []fieldValue {
-	return []fieldValue{{"title", p.task.Title}, {"note", p.task.Note}, {"group", p.group}}
+	return []fieldValue{{"title", p.task.Title}, {"note", p.task.Note}, {"group", p.group}, {"part_of", p.task.PartOf}}
 }
 
 // depsOf returns needs and after as comparable values, each sorted.
@@ -293,7 +293,7 @@ func (r *run) change(id, label string, f, t placed, strict bool) {
 		}
 	}
 	tv, fv, bv := fieldsOf(t), fieldsOf(f), fieldsOf(bt)
-	for i, name := range []string{"title", "note", "group"} {
+	for i, name := range []string{"title", "note", "group", "part_of"} {
 		if tv[i].value == fv[i].value {
 			continue
 		}
@@ -340,7 +340,7 @@ func (r *run) change(id, label string, f, t placed, strict bool) {
 	}
 }
 
-// setField sets title, note or group of task id; a new group moves the task after pred there.
+// setField sets title, note, group or part_of of task id; a new group moves the task after pred there.
 func (r *run) setField(id, name, value, pred string) {
 	gi, ti, _ := locate(r.r, id)
 	t := &r.r.Groups[gi].Tasks[ti]
@@ -349,6 +349,8 @@ func (r *run) setField(id, name, value, pred string) {
 		t.Title = value
 	case "note":
 		t.Note = value
+	case "part_of":
+		t.PartOf = value
 	case "group":
 		if r.r.Groups[gi].Name == value {
 			return
@@ -434,7 +436,7 @@ func insert(r *Roadmap, t Task, group, pred string) {
 	r.Groups[gi].Tasks = slices.Insert(tasks, at, t)
 }
 
-// dropDangling removes ids in needs and after that point to a task r does not have.
+// dropDangling removes ids in needs, after and part_of that point to a task r does not have.
 func dropDangling(r *Roadmap) {
 	_, order := index(*r)
 	missing := func(id string) bool { return !slices.Contains(order, id) }
@@ -443,6 +445,9 @@ func dropDangling(r *Roadmap) {
 			t := &r.Groups[gi].Tasks[ti]
 			t.Needs = slices.DeleteFunc(t.Needs, missing)
 			t.After = slices.DeleteFunc(t.After, missing)
+			if t.PartOf != "" && missing(t.PartOf) {
+				t.PartOf = ""
+			}
 		}
 	}
 }

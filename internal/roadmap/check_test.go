@@ -10,6 +10,11 @@ func task(id string, status Status, needs, after []string) Task {
 	return Task{ID: id, Title: "Title " + id, Status: status, Needs: needs, After: after}
 }
 
+func withParent(t Task, parent string) Task {
+	t.PartOf = parent
+	return t
+}
+
 func one(tasks ...Task) Roadmap {
 	return Roadmap{Groups: []Group{{Name: "A", Tasks: tasks}}}
 }
@@ -37,6 +42,13 @@ func TestCheck(t *testing.T) {
 		{"cycle over both kinds", one(task("A", Open, []string{"B"}, nil), task("B", Open, nil, []string{"A"})), []string{"cycle: A -> B -> A"}},
 		{"self cycle", one(task("A", Open, []string{"A"}, nil)), []string{"cycle: A -> A"}},
 		{"running with open needs", one(task("T.4", Open, nil, nil), task("H.7", Running, []string{"T.4"}, nil)), []string{"H.7: running but needs T.4, which is not done"}},
+		{"unknown parent", one(withParent(task("H.7", Open, nil, nil), "T.8")), []string{`H.7: part_of unknown id "T.8"`}},
+		{"parent self cycle", one(withParent(task("A", Open, nil, nil), "A")), []string{"parent cycle: A -> A"}},
+		{"parent cycle", one(withParent(task("A", Open, nil, nil), "C"), withParent(task("B", Open, nil, nil), "A"), withParent(task("C", Open, nil, nil), "B")),
+			[]string{"parent cycle: A -> C -> B -> A"}},
+		{"parents of any depth", one(task("A", Open, nil, nil), withParent(task("B", Open, nil, nil), "A"), withParent(task("C", Open, nil, nil), "B"), withParent(task("D", Open, nil, nil), "C")), nil},
+		{"done parent with open child", one(task("A", Done, nil, nil), withParent(task("B", Open, nil, nil), "A")), nil},
+		{"parent and dependency on the same task", one(task("A", Open, nil, nil), withParent(task("B", Open, []string{"A"}, nil), "A")), nil},
 		{"done with open after", one(task("H.6b", Open, nil, nil), task("H.7", Done, nil, []string{"H.6b"})), nil},
 	}
 	for _, c := range cases {

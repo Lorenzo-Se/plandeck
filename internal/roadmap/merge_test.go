@@ -297,3 +297,35 @@ func TestMergeDoesNotChangeInputs(t *testing.T) {
 		t.Fatalf("b needs %q after an earlier merge with b0", b.Needs)
 	}
 }
+
+// A branch that gives a task a Parent changes it like its title; two branches that disagree conflict and the
+// base value stays.
+func TestMergeParent(t *testing.T) {
+	a, b, c := task("a", Open, nil, nil), task("b", Open, nil, nil), task("c", Open, nil, nil)
+	base := one(a, b, c)
+	m := Merge("main", base, []Branch{
+		{Label: "b1", Fork: base, Tree: one(a, b, withParent(c, "a"))},
+		{Label: "b2", Fork: base, Tree: one(a, withParent(b, "a"), c)},
+		{Label: "b3", Fork: base, Tree: one(a, b, withParent(c, "b"))},
+	})
+	if got, _ := find(t, m.Roadmap, "b"); got.PartOf != "a" {
+		t.Fatalf("b part_of %q", got.PartOf)
+	}
+	if want := []Origin{{Branch: "b2", Fields: []string{"part_of"}}}; !reflect.DeepEqual(m.Origins["b"], want) {
+		t.Fatalf("b origins %+v", m.Origins["b"])
+	}
+	if got, _ := find(t, m.Roadmap, "c"); got.PartOf != "" || len(m.Origins["c"]) != 0 {
+		t.Fatalf("c part_of %q, origins %+v", got.PartOf, m.Origins["c"])
+	}
+	notices(t, m, "c: b1 and b3 change part_of differently")
+}
+
+// A Parent the base deleted since the fork point is dropped, like a dependency on it.
+func TestMergeParentDeletedInBase(t *testing.T) {
+	a, b := task("a", Open, nil, nil), task("b", Open, nil, nil)
+	fork := one(a, b)
+	m := Merge("main", one(b), []Branch{{Label: "b1", Fork: fork, Tree: one(a, withParent(b, "a"))}})
+	if got, _ := find(t, m.Roadmap, "b"); got.PartOf != "" || len(m.Notices) != 0 {
+		t.Fatalf("b part_of %q, notices %q", got.PartOf, m.Notices)
+	}
+}

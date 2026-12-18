@@ -63,6 +63,8 @@ type TaskView struct {
 	Title        string    `json:"title"`
 	Note         string    `json:"note,omitempty"`
 	Group        string    `json:"group"`
+	Parent       string    `json:"parent,omitempty"` // id of the task this one is part of
+	Children     []string  `json:"children"`         // tasks that are part of this one, file order
 	Status       Status    `json:"status"`
 	State        State     `json:"state"`
 	Needs        []string  `json:"needs"`
@@ -109,12 +111,16 @@ func Build(r Roadmap) Model {
 
 	status := map[string]Status{}
 	index := map[string]int{}
+	children := map[string][]string{}
 	deps := map[string][]string{}            // task -> needs and after
 	dependents := map[string][]string{}      // task -> tasks that need or come after it
 	needsDependents := map[string][]string{} // task -> tasks that need it
 	for i, t := range tasks {
 		status[t.ID] = t.Status
 		index[t.ID] = i
+		if t.PartOf != "" {
+			children[t.PartOf] = append(children[t.PartOf], t.ID)
+		}
 		for _, d := range t.Needs {
 			m.Edges = append(m.Edges, Edge{From: d, To: t.ID, Kind: "needs"})
 			needsDependents[d] = append(needsDependents[d], t.ID)
@@ -151,6 +157,8 @@ func Build(r Roadmap) Model {
 	for _, t := range tasks {
 		v := TaskView{
 			ID: t.ID, Title: t.Title, Note: t.Note, Group: group[t.ID], Status: t.Status,
+			Parent:       t.PartOf,
+			Children:     orEmpty(children[t.ID]),
 			Needs:        orEmpty(t.Needs),
 			After:        orEmpty(t.After),
 			Ancestors:    reach(t.ID, deps, index),
