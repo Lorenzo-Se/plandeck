@@ -22,6 +22,10 @@ const (
 	Edit   Op = "edit"   // title, Group, note, Parent or single Dependencies of an open or running task
 )
 
+// NewID stands for the id of a task added without one, in a source that numbers new tasks itself (the issue
+// source), until Commit returns the id the source gave it.
+const NewID = "(new)"
+
 // Ungrouped is the Group of a task added without one.
 const Ungrouped = "Ungrouped"
 
@@ -53,8 +57,9 @@ type Tx interface {
 	// to write while there are any.
 	Roadmap() (roadmap.Roadmap, []string)
 	// Commit stores c in the source. The write layer has applied c to Roadmap and checked the result, after,
-	// which is the roadmap the source must hold once c is stored. Commit stores nothing when it fails.
-	Commit(c Change, after roadmap.Roadmap) error
+	// which is the roadmap the source must hold once c is stored. It returns the task's id: for an add
+	// without one (NewID), the id the source gave the new task. Commit stores nothing when it fails.
+	Commit(c Change, after roadmap.Roadmap) (id string, err error)
 	// CheckParent tells whether the source can store parent as the Parent of child in after (ADR-0006): nil
 	// when it can, a *Refused naming the limit when it cannot, any other error when it could not tell.
 	// The write layer asks it for every add or edit that gives a task a Parent, after Check.
@@ -84,6 +89,9 @@ func refuse(format string, args ...any) *Refused {
 // Do performs c on the roadmap of s. A *Refused error names the problems that stopped it; any other error
 // comes from the source.
 func Do(s Store, c Change) (Result, error) {
+	if c.Op == Add && c.ID == "" {
+		c.ID = NewID
+	}
 	tx, err := s.Begin()
 	if err != nil {
 		return Result{}, err
@@ -104,9 +112,11 @@ func Do(s Store, c Change) (Result, error) {
 			return Result{}, err
 		}
 	}
-	if err := tx.Commit(c, after); err != nil {
+	id, err := tx.Commit(c, after)
+	if err != nil {
 		return Result{}, err
 	}
+	res.ID = id
 	return res, nil
 }
 

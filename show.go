@@ -55,6 +55,7 @@ func runShow(args []string, detect func() (source.Source, error), stdout, stderr
 		}
 		return 1
 	}
+	id = idOf(src, id)
 	s, ok := show(roadmap.Build(r).Tasks, id)
 	if !ok {
 		fmt.Fprintf(stderr, "unknown task %q\n", id)

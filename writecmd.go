@@ -99,9 +99,48 @@ func runWrite(cmd string, args []string, detect func() (source.Source, error), s
 	return 0
 }
 
+// taskIDReader is a source that reads task ids written in more than one way: the issue source takes 42 for #42.
+type taskIDReader interface {
+	TaskID(arg string) string
+}
+
+// idOf returns the id the task named arg has in src.
+func idOf(src source.Source, arg string) string {
+	if r, ok := src.(taskIDReader); ok {
+		return r.TaskID(arg)
+	}
+	return arg
+}
+
 // change is the write path of every write command: it makes the change through the write layer and then
-// asks a running serve of the project to show it at once.
+// asks a running serve of the project to show it at once. It reads every task id of c as src reads it.
 func change(src source.Source, store write.Store, c write.Change) (write.Result, error) {
+	ids := func(list []string) []string {
+		out := make([]string, len(list))
+		for k, id := range list {
+			out[k] = idOf(src, id)
+		}
+		return out
+	}
+	if c.ID != "" {
+		c.ID = idOf(src, c.ID)
+	}
+	if c.PartOf != nil && *c.PartOf != "" {
+		p := idOf(src, *c.PartOf)
+		c.PartOf = &p
+	}
+	if c.Needs != nil {
+		c.Needs = ids(c.Needs)
+	}
+	if c.After != nil {
+		c.After = ids(c.After)
+	}
+	if c.RemoveNeeds != nil {
+		c.RemoveNeeds = ids(c.RemoveNeeds)
+	}
+	if c.RemoveAfter != nil {
+		c.RemoveAfter = ids(c.RemoveAfter)
+	}
 	res, err := write.Do(store, c)
 	if err == nil {
 		server.Reload(src.Key())

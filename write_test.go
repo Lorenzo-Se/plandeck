@@ -276,16 +276,12 @@ func TestStartBranchSlugOfALongTitle(t *testing.T) {
 	}
 }
 
-// show reads any roadmap source; the issue source cannot be written to before #24.
-func TestShowAndWritesOnTheIssueSource(t *testing.T) {
+// show reads any roadmap source.
+func TestShowOnTheIssueSource(t *testing.T) {
 	dir, h := github(t, "https://github.com/acme/garden.git", garden...)
 	out, errOut, code := runEnv(h.env(), dir, "show", "#5")
 	want := "#5  Comment on a harvest\nstatus:     open, waiting\ngroup:      Social\nneeds:      #4 (running)\n"
 	if out != want || errOut != "" || code != 0 {
 		t.Fatalf("show: got %q %q %d", out, errOut, code)
-	}
-	out, errOut, code = runEnv(h.env(), dir, "start", "#2")
-	if out != "" || errOut != "this roadmap source cannot be changed by plandeck start yet\n" || code != 1 {
-		t.Fatalf("start: got %q %q %d", out, errOut, code)
 	}
 }

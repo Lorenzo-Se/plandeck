@@ -50,9 +50,19 @@ func (s *Issues) Load() (roadmap.Roadmap, []string) {
 
 // read is Load that tells the host's failure (err) apart from the problems of the roadmap it read.
 func (s *Issues) read() (roadmap.Roadmap, []string, error) {
-	issues, err := s.host.Issues(s.now().Add(-window))
+	issues, err := s.fetch()
 	if err != nil {
 		return roadmap.Roadmap{}, nil, err
+	}
+	r, problems := fromIssues(issues)
+	return r, append(problems, roadmap.Check(r)...), nil
+}
+
+// fetch reads the issues Load reads, ordered by number.
+func (s *Issues) fetch() ([]issuehost.Issue, error) {
+	issues, err := s.host.Issues(s.now().Add(-window))
+	if err != nil {
+		return nil, err
 	}
 	loaded := map[int]bool{}
 	byNumber := map[int]issuehost.Issue{}
@@ -96,7 +106,7 @@ func (s *Issues) read() (roadmap.Roadmap, []string, error) {
 		slices.Sort(missing)
 		more, err := s.host.Lookup(missing)
 		if err != nil {
-			return roadmap.Roadmap{}, nil, err
+			return nil, err
 		}
 		missing = nil
 		for _, i := range more {
@@ -108,8 +118,7 @@ func (s *Issues) read() (roadmap.Roadmap, []string, error) {
 		issues = append(issues, more...)
 	}
 	slices.SortFunc(issues, func(a, b issuehost.Issue) int { return a.Number - b.Number })
-	r, problems := fromIssues(issues)
-	return r, append(problems, roadmap.Check(r)...), nil
+	return issues, nil
 }
 
 func taskID(n int) string { return "#" + strconv.Itoa(n) }

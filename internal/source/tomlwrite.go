@@ -37,7 +37,11 @@ func (tx *tomlTx) Roadmap() (roadmap.Roadmap, []string) { return tx.r, tx.proble
 
 // Commit edits the lines of the changed task, makes sure the edited file holds exactly after, and replaces
 // the file, unless someone else wrote it since Begin.
-func (tx *tomlTx) Commit(c write.Change, after roadmap.Roadmap) error {
+func (tx *tomlTx) Commit(c write.Change, after roadmap.Roadmap) (string, error) {
+	return c.ID, tx.commit(c, after)
+}
+
+func (tx *tomlTx) commit(c write.Change, after roadmap.Roadmap) error {
 	edited, err := tx.edit(c, after)
 	if err != nil {
 		return fmt.Errorf("%s: cannot edit %s: %v", tx.s.display, c.ID, err)

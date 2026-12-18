@@ -116,9 +116,9 @@ func runTask(cmd string, args []string, cwd string, detect func() (source.Source
 	f := newTaskFlags(fs)
 	var id, title text
 	var removeNeeds, removeAfter ids
-	usage := `usage: plandeck add "<title>" --id <id> [flags]`
+	usage := `usage: plandeck add "<title>" [--id <id>] [flags]`
 	if cmd == "add" {
-		fs.Var(&id, "id", "the new task's id (TOML source)")
+		fs.Var(&id, "id", "the new task's id (TOML source only)")
 	} else {
 		usage = "usage: plandeck edit <id> [flags]"
 		fs.Var(&title, "title", "the task's new title")
@@ -153,7 +153,14 @@ func runTask(cmd string, args []string, cwd string, detect func() (source.Source
 		fmt.Fprintf(stderr, "this roadmap source cannot be changed by plandeck %s yet\n", cmd)
 		return 1
 	}
-	if cmd == "add" && c.ID == "" {
+	// The issue source numbers new tasks itself (the host does); the TOML source needs an id.
+	_, numbered := src.(*source.Issues)
+	if cmd == "add" && numbered && id.set {
+		fmt.Fprintln(stderr, "plandeck add: --id does not go with the issue source, which numbers new tasks itself")
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	if cmd == "add" && !numbered && c.ID == "" {
 		fmt.Fprintln(stderr, "plandeck add: --id is required in the TOML source")
 		fmt.Fprintln(stderr, usage)
 		return 2

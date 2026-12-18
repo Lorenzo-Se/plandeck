@@ -17,9 +17,9 @@ type limited struct {
 
 func (s *limited) Begin() (Tx, error)                   { return s, nil }
 func (s *limited) Roadmap() (roadmap.Roadmap, []string) { return s.r, nil }
-func (s *limited) Commit(c Change, _ roadmap.Roadmap) error {
+func (s *limited) Commit(c Change, _ roadmap.Roadmap) (string, error) {
 	s.committed = append(s.committed, c)
-	return nil
+	return c.ID, nil
 }
 func (s *limited) CheckParent(_ roadmap.Roadmap, child, parent string) error {
 	s.asked = append(s.asked, [2]string{child, parent})

@@ -18,7 +18,7 @@ import (
 const usage = `Usage: plandeck next                              one line per task that can start now
        plandeck check                             validate the roadmap, exit 1 on problems
        plandeck serve                             open board and graph in the browser, live
-       plandeck add "<title>" --id <id> [flags]   add an open task at the end of its group
+       plandeck add "<title>" [--id <id>] [flags] add an open task at the end of its group
        plandeck edit <id> [flags]                 change an open or running task
        plandeck show <id>                         the task with its dependencies, dependents, parent and children
        plandeck start <id>                        set the task running and print its branch name <id>-<slug>

@@ -38,3 +38,43 @@ type Host interface {
 	// (unknown, or a pull request) are left out.
 	Lookup(numbers []int) ([]Issue, error)
 }
+
+// Draft is a new issue.
+type Draft struct {
+	Title, Body string
+	Labels      []string // created on the host when missing
+	Parent      int      // the issue the new one is part of from the start; 0 for none
+}
+
+// ParentRules are the limits of the host's parent link (ADR-0006). They hold for writes only: what the host
+// already holds is read as it is.
+type ParentRules struct {
+	Host     string // the host's name for refusals, as in "GitHub allows 8 levels"
+	Levels   int    // how many levels of Parents a tree may have below its top issue; 0 = no limit
+	Children int    // how many children one Parent may have; 0 = no limit
+}
+
+// Writer is an issue host that write commands can change. Each operation changes the host at once; a failed
+// operation changes nothing.
+type Writer interface {
+	Host
+	// Create opens a new issue and returns its number. A Parent is set in the same call, so the issue never
+	// exists without it.
+	Create(d Draft) (int, error)
+	// SetParent makes parent the Parent of issue n, replacing the one it has; 0 removes it.
+	SetParent(n, parent int) error
+	// Edit changes the title and the body of issue n; nil leaves one as it is.
+	Edit(n int, title, body *string) error
+	// AddLabels adds labels to issue n, creating those the repository lacks.
+	AddLabels(n int, labels []string) error
+	// RemoveLabels takes labels off issue n.
+	RemoveLabels(n int, labels []string) error
+	// Comment posts a comment on issue n.
+	Comment(n int, body string) error
+	// Close closes issue n as done (Closed) or as not done (Dropped).
+	Close(n int, as State) error
+	// Reopen opens a closed issue n again.
+	Reopen(n int) error
+	// ParentRules returns the limits of the host's parent link for this repository.
+	ParentRules() (ParentRules, error)
+}
