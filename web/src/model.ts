@@ -79,6 +79,7 @@ export type TaskView = {
   group: string
   parent?: string // id of the task this one is part of
   children: string[] // tasks that are part of this one, file order
+  outsideParent?: string // parent outside the project, as "owner/repo#12": shown, no Parent
   status: Status
   state: State
   needs: string[]

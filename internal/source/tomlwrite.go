@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
 	"github.com/Lorenzo-Se/plandeck/internal/write"
@@ -57,6 +58,14 @@ func (tx *tomlTx) Commit(c write.Change, after roadmap.Roadmap) error {
 
 // edit returns the file's text with c applied to the lines of its task.
 func (tx *tomlTx) edit(c write.Change, after roadmap.Roadmap) (string, error) {
+	switch c.Op {
+	case write.Add:
+		t, group := taskIn(after, c.ID)
+		return addTask(string(tx.data), t, group)
+	case write.Edit:
+		t, group := taskIn(after, c.ID)
+		return editTask(string(tx.data), c, t, group)
+	}
 	d, err := parseDoc(string(tx.data))
 	if err != nil {
 		return "", err
@@ -79,17 +88,27 @@ func (tx *tomlTx) edit(c write.Change, after roadmap.Roadmap) (string, error) {
 }
 
 func statusOf(r roadmap.Roadmap, id string) roadmap.Status {
+	t, _ := taskIn(r, id)
+	return t.Status
+}
+
+// taskIn returns the task id of r and the name of its group.
+func taskIn(r roadmap.Roadmap, id string) (roadmap.Task, string) {
 	for _, g := range r.Groups {
 		for _, t := range g.Tasks {
 			if t.ID == id {
-				return t.Status
+				return t, g.Name
 			}
 		}
 	}
-	return ""
+	return roadmap.Task{}, ""
 }
 
-// sameRoadmap reports whether a and b hold the same groups and tasks; an empty list equals a missing one.
+// CheckParent allows every Parent: the TOML source stores Parents of any depth and number (ADR-0006).
+func (tx *tomlTx) CheckParent(roadmap.Roadmap, string, string) error { return nil }
+
+// sameRoadmap reports whether a and b hold the same groups and tasks; an empty list equals a missing one, and
+// a note's line endings do not count (a multi-line note in a CRLF file reads back with CRLF).
 func sameRoadmap(a, b roadmap.Roadmap) bool {
 	return reflect.DeepEqual(normal(a), normal(b))
 }
@@ -101,6 +120,7 @@ func normal(r roadmap.Roadmap) roadmap.Roadmap {
 		for _, t := range g.Tasks {
 			t.Needs = append([]string{}, t.Needs...)
 			t.After = append([]string{}, t.After...)
+			t.Note = strings.ReplaceAll(t.Note, "\r\n", "\n")
 			tasks = append(tasks, t)
 		}
 		g.Tasks = tasks

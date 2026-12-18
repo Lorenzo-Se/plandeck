@@ -32,6 +32,7 @@ export function TaskDetail({ model, id, onClose }: { model: Model; id: string; o
       {(task.note ||
         plan ||
         task.parent ||
+        task.outsideParent ||
         task.children.length > 0 ||
         task.needs.length > 0 ||
         task.after.length > 0 ||
@@ -44,9 +45,14 @@ export function TaskDetail({ model, id, onClose }: { model: Model; id: string; o
               <Inline text={task.note} />
             </p>
           )}
-          {(task.parent || task.children.length > 0) && (
+          {(task.parent || task.outsideParent || task.children.length > 0) && (
             <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
               {task.parent && <Deps label="part of" ids={[task.parent]} states={stateMap(model)} />}
+              {task.outsideParent && (
+                <span className="not-first:ml-1">
+                  part of <span className="font-mono">{task.outsideParent}</span> (outside this project)
+                </span>
+              )}
               {task.children.length > 0 && <Deps label="children" ids={task.children} states={stateMap(model)} />}
             </div>
           )}

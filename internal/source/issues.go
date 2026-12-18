@@ -38,8 +38,8 @@ const window = 90 * 24 * time.Hour
 // Ungrouped is the last group, of the tasks without a group label.
 const Ungrouped = "Ungrouped"
 
-// Load reads all open issues, the issues closed within the window, and the closed issues an open one
-// depends on.
+// Load reads all open issues, the issues closed within the window, the closed issues an open one depends
+// on, and the closed Parents of open tasks up to the top of their tree.
 func (s *Issues) Load() (roadmap.Roadmap, []string) {
 	r, problems, err := s.read()
 	if err != nil {
@@ -55,30 +55,59 @@ func (s *Issues) read() (roadmap.Roadmap, []string, error) {
 		return roadmap.Roadmap{}, nil, err
 	}
 	loaded := map[int]bool{}
+	byNumber := map[int]issuehost.Issue{}
 	for _, i := range issues {
 		loaded[i.Number] = true
+		byNumber[i.Number] = i
 	}
 	var missing []int
+	want := func(n int) {
+		if !loaded[n] {
+			loaded[n] = true
+			missing = append(missing, n)
+		}
+	}
+	// climb walks up the Parents of an open task and asks for the first one not loaded; Lookup continues
+	// from there.
+	climbed := map[int]bool{}
+	climb := func(n int) {
+		for n != 0 && !climbed[n] {
+			climbed[n] = true
+			i, ok := byNumber[n]
+			if !ok {
+				want(n)
+				return
+			}
+			n = i.Parent
+		}
+	}
 	for _, i := range issues {
 		if i.State != issuehost.Open {
 			continue
 		}
 		for _, l := range i.Labels {
-			if _, n, ok := dependency(l); ok && !loaded[n] {
-				loaded[n] = true
-				missing = append(missing, n)
+			if _, n, ok := dependency(l); ok {
+				want(n)
 			}
 		}
+		climb(i.Parent)
 	}
-	if len(missing) > 0 {
+	for len(missing) > 0 {
 		slices.Sort(missing)
 		more, err := s.host.Lookup(missing)
 		if err != nil {
 			return roadmap.Roadmap{}, nil, err
 		}
+		missing = nil
+		for _, i := range more {
+			byNumber[i.Number] = i
+			if climbed[i.Number] {
+				climb(i.Parent)
+			}
+		}
 		issues = append(issues, more...)
-		slices.SortFunc(issues, func(a, b issuehost.Issue) int { return a.Number - b.Number })
 	}
+	slices.SortFunc(issues, func(a, b issuehost.Issue) int { return a.Number - b.Number })
 	r, problems := fromIssues(issues)
 	return r, append(problems, roadmap.Check(r)...), nil
 }
@@ -98,8 +127,10 @@ func dependency(label string) (kind string, n int, ok bool) {
 }
 
 // fromIssues maps issues, ordered by number, to the roadmap. Dropped issues are left out; a dependency of an
-// open task on one is a problem, as are roadmap labels an open task carries in a form plandeck cannot read.
-// A closed task keeps only its dependencies on loaded tasks: the others are history outside the window.
+// open task on one, or an open task that is part of one, is a problem, as are roadmap labels an open task
+// carries in a form plandeck cannot read.
+// A closed task keeps only its dependencies and Parent among loaded tasks: the others are history outside the
+// window.
 func fromIssues(issues []issuehost.Issue) (roadmap.Roadmap, []string) {
 	var problems []string
 	byNumber := map[int]issuehost.Issue{}
@@ -165,6 +196,17 @@ func fromIssues(issues []issuehost.Issue) (roadmap.Roadmap, []string) {
 				}
 			}
 		}
+		// The host's parent link is the Parent (ADR-0006); part-of: labels mean nothing.
+		if i.Parent != 0 {
+			parent, loaded := byNumber[i.Parent]
+			switch {
+			case loaded && parent.State == issuehost.Dropped:
+				problem("part of %s, which was closed as %s", taskID(i.Parent), parent.Reason)
+			case loaded:
+				t.PartOf = taskID(i.Parent)
+			}
+		}
+		t.OutsideParent = i.OutsideParent
 		if group == "" {
 			group = Ungrouped
 		}
