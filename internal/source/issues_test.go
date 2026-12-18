@@ -103,8 +103,8 @@ func child(i issuehost.Issue, parent int) issuehost.Issue {
 	return i
 }
 
-// task finds the task id in r.
-func task(t *testing.T, r roadmap.Roadmap, id string) roadmap.Task {
+// taskOf finds the task id in r.
+func taskOf(t *testing.T, r roadmap.Roadmap, id string) roadmap.Task {
 	t.Helper()
 	for _, g := range r.Groups {
 		for _, task := range g.Tasks {
@@ -130,7 +130,7 @@ func TestSubIssueHasItsParentIssueAsParent(t *testing.T) {
 		issue(4, issuehost.Open, "", "part-of:#1"),
 	)
 	for id, want := range map[string]string{"#1": "", "#2": "#1", "#3": "", "#4": ""} {
-		if got := task(t, r, id).PartOf; got != want {
+		if got := taskOf(t, r, id).PartOf; got != want {
 			t.Errorf("%s part of %q, want %q", id, got, want)
 		}
 	}
@@ -140,7 +140,7 @@ func TestParentInAnotherRepositoryIsShownNotCounted(t *testing.T) {
 	i := issue(1, issuehost.Open, "")
 	i.OutsideParent = "octo/elsewhere#12"
 	r := load(t, i)
-	if got := task(t, r, "#1"); got.PartOf != "" || got.OutsideParent != "octo/elsewhere#12" {
+	if got := taskOf(t, r, "#1"); got.PartOf != "" || got.OutsideParent != "octo/elsewhere#12" {
 		t.Fatalf("#1 = %+v", got)
 	}
 }
@@ -159,7 +159,7 @@ func TestDroppedParentWithOpenChildrenIsAProblem(t *testing.T) {
 	if !reflect.DeepEqual(problems, want) {
 		t.Fatalf("problems %q", problems)
 	}
-	if got := task(t, r, "#4"); got.PartOf != "" {
+	if got := taskOf(t, r, "#4"); got.PartOf != "" {
 		t.Fatalf("#4 = %+v", got)
 	}
 }
@@ -180,7 +180,7 @@ func TestClosedParentsOfOpenTasksAreLoadedWhateverTheirAgeAndDepth(t *testing.T)
 		t.Fatalf("got %q", got)
 	}
 	for id, want := range map[string]string{"#2": "#1", "#3": "#2", "#5": "", "#6": "#3", "#8": "#7", "#9": "#8"} {
-		if got := task(t, r, id).PartOf; got != want {
+		if got := taskOf(t, r, id).PartOf; got != want {
 			t.Errorf("%s part of %q, want %q", id, got, want)
 		}
 	}
