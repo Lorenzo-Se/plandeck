@@ -230,7 +230,8 @@ func note(body, url string) string {
 	return strings.TrimSpace(short + " " + url)
 }
 
-// Watch follows the issues for serve. It reads them once, on the first Poll.
+// Watch follows the issues for serve. It reads them once, on the first Poll. A worktree on a branch named
+// <number>-… works on task #<number>; worktrees hold no roadmap of their own, so nothing is merged.
 func (s *Issues) Watch() Live { return &issuesLive{src: s, errors: []string{}} }
 
 type issuesLive struct {
@@ -240,6 +241,7 @@ type issuesLive struct {
 	read   bool
 	r      roadmap.Roadmap
 	errors []string
+	labels []string // labels of the worktrees, in git's order
 }
 
 func (l *issuesLive) Poll() bool {
@@ -258,16 +260,51 @@ func (l *issuesLive) Poll() bool {
 	return false
 }
 
-func (l *issuesLive) PollWorktrees(*Worktrees) {}
+func (l *issuesLive) PollWorktrees(wts *Worktrees) {
+	if wts == nil {
+		return
+	}
+	labels := make([]string, len(wts.List))
+	for i, wt := range wts.List {
+		labels[i] = wt.Label
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.labels = labels
+}
 
 func (l *issuesLive) View(map[string]bool) View {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	status := statuses(l.r)
+	tasks, runsIn := map[string]string{}, map[string][]string{}
+	for _, label := range l.labels {
+		id, ok := branchTask(label)
+		if _, known := status[id]; !ok || !known {
+			continue
+		}
+		tasks[label] = id
+		if status[id] == roadmap.Running {
+			runsIn[id] = append(runsIn[id], label)
+		}
+	}
 	return View{
 		Roadmap:   l.r,
 		Problems:  slices.Clone(l.errors),
 		Notices:   []string{},
 		Worktrees: map[string]WorktreeView{},
-		RunsIn:    map[string][]string{},
+		RunsIn:    runsIn,
+		Tasks:     tasks,
 	}
+}
+
+var branchNumber = regexp.MustCompile(`^([1-9][0-9]*)-`)
+
+// branchTask returns the id of the task a branch named <number>-… works on.
+func branchTask(branch string) (id string, ok bool) {
+	m := branchNumber.FindStringSubmatch(branch)
+	if m == nil {
+		return "", false
+	}
+	return "#" + m[1], true
 }

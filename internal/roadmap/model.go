@@ -31,12 +31,13 @@ type Model struct {
 // view includes it.
 type WorktreeInfo struct {
 	Label    string                `json:"label"`
-	Base     bool                  `json:"base"`     // the worktree serve runs in
-	Roadmap  bool                  `json:"roadmap"`  // has the roadmap file, so the view can include it; false for the base
-	Included bool                  `json:"included"` // Roadmap and not excluded
-	Files    []worktree.FileChange `json:"files"`    // at most MaxFiles, never nil
-	More     int                   `json:"more"`     // changed files beyond Files
-	Sessions []Session             `json:"sessions"` // live sessions working in it, newest activity first, never nil
+	Base     bool                  `json:"base"`           // the worktree serve runs in
+	Roadmap  bool                  `json:"roadmap"`        // has the roadmap file, so the view can include it; false for the base
+	Included bool                  `json:"included"`       // Roadmap and not excluded
+	Task     string                `json:"task,omitempty"` // id of the task it works on, named by its branch (issue source)
+	Files    []worktree.FileChange `json:"files"`          // at most MaxFiles, never nil
+	More     int                   `json:"more"`           // changed files beyond Files
+	Sessions []Session             `json:"sessions"`       // live sessions working in it, newest activity first, never nil
 }
 
 // Session is a live Claude Code session: where it works and what it does, never its prompts, commands or paths.

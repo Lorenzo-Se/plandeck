@@ -1,5 +1,6 @@
 import { FileText, GitBranch, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { FileList, summary } from "./Branches"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Inline, StateDot } from "./Inline"
 import { originText, stateInfo, stateMap, type Model } from "./model"
@@ -10,6 +11,7 @@ export function TaskDetail({ model, id, onClose }: { model: Model; id: string; o
   const task = model.tasks.find((t) => t.id === id)
   if (!task) return null
   const plan = model.groups.find((g) => g.name === task.group)?.plan
+  const worktrees = model.worktrees.filter((w) => w.task === task.id)
   return (
     <Card className="fixed right-4 bottom-4 max-h-[60vh] w-[26rem] gap-4 overflow-y-auto py-4 shadow-lg transition-[opacity,translate] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] starting:translate-y-2 starting:opacity-0 motion-reduce:starting:translate-y-0">
       <CardHeader className="px-4">
@@ -34,7 +36,8 @@ export function TaskDetail({ model, id, onClose }: { model: Model; id: string; o
         task.needs.length > 0 ||
         task.after.length > 0 ||
         task.origins.length > 0 ||
-        task.sessions.length > 0) && (
+        task.sessions.length > 0 ||
+        worktrees.length > 0) && (
         <CardContent className="flex flex-col gap-2.5 px-4 text-sm">
           {task.note && (
             <p className="leading-relaxed">
@@ -63,6 +66,15 @@ export function TaskDetail({ model, id, onClose }: { model: Model; id: string; o
             </p>
           ))}
           <SessionList sessions={task.sessions} showWorktree />
+          {worktrees.map((w) => (
+            <div key={w.label} className="text-muted-foreground flex flex-col gap-1 text-xs">
+              <p className="flex items-center gap-1.5">
+                <GitBranch className="size-3.5 shrink-0" />
+                <span className="font-mono">{w.label}</span> · {summary(w)}
+              </p>
+              <FileList worktree={w} className="ml-5" />
+            </div>
+          ))}
           {plan && (
             <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
               <FileText className="size-3.5 shrink-0" />
