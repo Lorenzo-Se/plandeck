@@ -3,6 +3,7 @@ package issuehost
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -259,4 +260,108 @@ func TestGitLabRemoveParent(t *testing.T) {
 	if err := gl.SetParent(649817, 0); err != nil || len(rec.calls) != 1 {
 		t.Fatalf("got %v, calls %q", err, rec.calls)
 	}
+}
+
+// The GitLab adapter is an issue host write commands can change.
+var _ Writer = (*GitLab)(nil)
+
+func TestGitLabEditLabelsAndComment(t *testing.T) {
+	title, body := "Seed packs", "All of them"
+	gl, rec := gitlab(t, "gitlab-org/gitlab", reply{file: "resolve.json"}, reply{body: glUpdated})
+	if err := gl.Edit(649865, &title, &body); err != nil {
+		t.Fatal(err)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[1], "workItemUpdate")); got != `{"descriptionWidget":{"description":"All of them"},"id":"`+glTask+`","title":"Seed packs"}` {
+		t.Fatalf("edit %s", got)
+	}
+	gl, rec = gitlab(t, "gitlab-org/gitlab", reply{file: "resolve.json"}, reply{body: glUpdated})
+	if err := gl.Edit(649865, &title, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[1], "workItemUpdate")); got != `{"id":"`+glTask+`","title":"Seed packs"}` {
+		t.Fatalf("edit title %s", got)
+	}
+
+	gl, rec = gitlab(t, "gitlab-org/gitlab", reply{file: "resolve.json"}, reply{body: glCreatedLabel}, reply{body: glUpdated})
+	if err := gl.AddLabels(649865, []string{"workflow::complete", "needs:#999"}); err != nil {
+		t.Fatal(err)
+	}
+	if arg(rec.calls[0], "l1") != "needs:#999" {
+		t.Fatalf("resolve %q", rec.calls[0])
+	}
+	glMutation(t, rec.calls[1], "labelCreate")
+	if got := asJSON(t, glMutation(t, rec.calls[2], "workItemUpdate")); got != `{"id":"`+glTask+`","labelsWidget":{"addLabelIds":["`+glWorkflow+`","gid://gitlab/ProjectLabel/999"],"removeLabelIds":[]}}` {
+		t.Fatalf("add labels %s", got)
+	}
+
+	// A label the item does not carry needs no removing.
+	gl, rec = gitlab(t, "gitlab-org/gitlab", reply{file: "resolve.json"}, reply{body: glUpdated})
+	if err := gl.RemoveLabels(649865, []string{"workflow::complete", "running"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[1], "workItemUpdate")); got != `{"id":"`+glTask+`","labelsWidget":{"addLabelIds":[],"removeLabelIds":["`+glWorkflow+`"]}}` {
+		t.Fatalf("remove labels %s", got)
+	}
+	gl, rec = gitlab(t, "gitlab-org/gitlab", reply{file: "resolve.json"})
+	if err := gl.RemoveLabels(649865, []string{"running"}); err != nil || len(rec.calls) != 1 {
+		t.Fatalf("got %v, calls %q", err, rec.calls)
+	}
+
+	gl, rec = gitlab(t, "gitlab-org/gitlab", reply{file: "resolve.json"}, reply{body: `{"data":{"m":{"errors":[],"note":{"id":"gid://gitlab/Note/1"}}}}`})
+	if err := gl.Comment(649865, "posts work"); err != nil {
+		t.Fatal(err)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[1], "createNote")); got != `{"body":"posts work","noteableId":"`+glTask+`"}` {
+		t.Fatalf("comment %s", got)
+	}
+}
+
+// GitLab has no close reason: a Dropped issue is closed and carries wontfix, which reopen takes away.
+func TestGitLabCloseDropAndReopen(t *testing.T) {
+	gl, rec := gitlab(t, "gitlab-org/gitlab", reply{file: "resolve.json"}, reply{body: glUpdated})
+	if err := gl.Close(649865, Closed); err != nil {
+		t.Fatal(err)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[1], "workItemUpdate")); got != `{"id":"`+glTask+`","stateEvent":"CLOSE"}` {
+		t.Fatalf("close %s", got)
+	}
+
+	gl, rec = gitlab(t, "gitlab-org/gitlab", reply{file: "resolve.json"}, reply{body: glCreatedLabel}, reply{body: glUpdated})
+	if err := gl.Close(649865, Dropped); err != nil {
+		t.Fatal(err)
+	}
+	if arg(rec.calls[0], "l0") != "wontfix" {
+		t.Fatalf("resolve %q", rec.calls[0])
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[1], "labelCreate")); got != `{"color":"#ededed","projectPath":"gitlab-org/gitlab","title":"wontfix"}` {
+		t.Fatalf("labelCreate %s", got)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[2], "workItemUpdate")); got != `{"id":"`+glTask+`","labelsWidget":{"addLabelIds":["gid://gitlab/ProjectLabel/999"],"removeLabelIds":[]},"stateEvent":"CLOSE"}` {
+		t.Fatalf("drop %s", got)
+	}
+
+	gl, rec = gitlab(t, "gitlab-org/gitlab", reply{file: "resolve.json"}, reply{body: glUpdated})
+	if err := gl.Reopen(649865); err != nil {
+		t.Fatal(err)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[1], "workItemUpdate")); got != `{"id":"`+glTask+`","stateEvent":"REOPEN"}` {
+		t.Fatalf("reopen %s", got)
+	}
+	dropped := strings.Replace(mustRead(t, "testdata/gitlab/resolve.json"), `"title":"workflow::complete"`, `"title":"Wontfix"`, 1)
+	gl, rec = gitlab(t, "gitlab-org/gitlab", reply{body: dropped}, reply{body: glUpdated})
+	if err := gl.Reopen(649865); err != nil {
+		t.Fatal(err)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[1], "workItemUpdate")); got != `{"id":"`+glTask+`","labelsWidget":{"addLabelIds":[],"removeLabelIds":["`+glWorkflow+`"]},"stateEvent":"REOPEN"}` {
+		t.Fatalf("reopen dropped %s", got)
+	}
+}
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

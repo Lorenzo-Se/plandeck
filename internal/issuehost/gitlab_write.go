@@ -175,9 +175,10 @@ func (g *GitLab) resolve(numbers []int, labels []string) (glNode, error) {
 			} `json:"nodes"`
 		}
 		_ = json.Unmarshal(project[fmt.Sprintf("l%d", k)], &found)
+		// The title filter may match more than the title itself; an exact match wins over one in another case.
 		nd.labels[l] = ""
 		for _, f := range found.Nodes {
-			if f.Title == l {
+			if f.Title == l || strings.EqualFold(f.Title, l) && nd.labels[l] == "" {
 				nd.labels[l] = f.ID
 			}
 		}
@@ -583,4 +584,110 @@ func (g *GitLab) SetParent(n, parent int) error {
 func (g *GitLab) update(id string, in map[string]any) error {
 	in["id"] = id
 	return g.mutate("workItemUpdate", "WorkItemUpdateInput", "workItem{id}", in, nil)
+}
+
+func (g *GitLab) Edit(n int, title, body *string) error {
+	nd, err := g.resolve([]int{n}, nil)
+	if err != nil {
+		return err
+	}
+	in := map[string]any{}
+	if title != nil {
+		in["title"] = *title
+	}
+	if body != nil {
+		in["descriptionWidget"] = map[string]any{"description": *body}
+	}
+	return g.update(nd.items[n].ID, in)
+}
+
+func (g *GitLab) AddLabels(n int, labels []string) error {
+	nd, err := g.resolve([]int{n}, labels)
+	if err != nil {
+		return err
+	}
+	ids, err := g.labelIDs(nd, labels)
+	if err != nil {
+		return err
+	}
+	return g.update(nd.items[n].ID, map[string]any{"labelsWidget": labelChange(ids, nil)})
+}
+
+func (g *GitLab) RemoveLabels(n int, labels []string) error {
+	nd, err := g.resolve([]int{n}, nil)
+	if err != nil {
+		return err
+	}
+	ids := carried(nd.items[n], func(title string) bool { return slices.Contains(labels, title) })
+	if len(ids) == 0 {
+		return nil
+	}
+	return g.update(nd.items[n].ID, map[string]any{"labelsWidget": labelChange(nil, ids)})
+}
+
+// carried returns the ids of the labels of it whose title matches, in title order.
+func carried(it glItem, match func(title string) bool) []string {
+	var titles []string
+	for title := range it.Labels {
+		if match(title) {
+			titles = append(titles, title)
+		}
+	}
+	slices.Sort(titles)
+	ids := make([]string, len(titles))
+	for k, title := range titles {
+		ids[k] = it.Labels[title]
+	}
+	return ids
+}
+
+// labelChange is the labels widget input that adds and removes labels by id; GitLab wants both lists.
+func labelChange(add, remove []string) map[string]any {
+	return map[string]any{"addLabelIds": append([]string{}, add...), "removeLabelIds": append([]string{}, remove...)}
+}
+
+func (g *GitLab) Comment(n int, body string) error {
+	nd, err := g.resolve([]int{n}, nil)
+	if err != nil {
+		return err
+	}
+	return g.mutate("createNote", "CreateNoteInput", "note{id}", map[string]any{"noteableId": nd.items[n].ID, "body": body}, nil)
+}
+
+// isWontfix matches the label that marks a closed GitLab issue as Dropped, in any case.
+func isWontfix(title string) bool { return strings.EqualFold(title, wontfix) }
+
+// Close closes issue n; GitLab has no close reason, so a Dropped issue also gets the wontfix label, in the
+// same call.
+func (g *GitLab) Close(n int, as State) error {
+	var labels []string
+	if as == Dropped {
+		labels = []string{wontfix}
+	}
+	nd, err := g.resolve([]int{n}, labels)
+	if err != nil {
+		return err
+	}
+	in := map[string]any{"stateEvent": "CLOSE"}
+	if as == Dropped && len(carried(nd.items[n], isWontfix)) == 0 {
+		ids, err := g.labelIDs(nd, labels)
+		if err != nil {
+			return err
+		}
+		in["labelsWidget"] = labelChange(ids, nil)
+	}
+	return g.update(nd.items[n].ID, in)
+}
+
+// Reopen opens issue n again and takes away wontfix, which would make it Dropped once closed again.
+func (g *GitLab) Reopen(n int) error {
+	nd, err := g.resolve([]int{n}, nil)
+	if err != nil {
+		return err
+	}
+	in := map[string]any{"stateEvent": "REOPEN"}
+	if ids := carried(nd.items[n], isWontfix); len(ids) > 0 {
+		in["labelsWidget"] = labelChange(nil, ids)
+	}
+	return g.update(nd.items[n].ID, in)
 }
