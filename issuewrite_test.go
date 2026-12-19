@@ -90,7 +90,7 @@ func TestStateCommandsOnGitHubRefuseWithoutWriting(t *testing.T) {
 	runRefused(t, h, f, dir, "#2 is not done\n", "reopen", "2")
 	runRefused(t, h, f, dir, "unknown task \"#77\"\n", "start", "77")
 	// #4 is needed by the open #5.
-	runRefused(t, h, f, dir, "#5: needs unknown id \"#4\"\n", "drop", "4")
+	runRefused(t, h, f, dir, "#5: needs #4, which was closed as not planned\n", "drop", "4")
 	wrote(t, f)
 }
 
@@ -180,7 +180,7 @@ func TestPartOfOnGitHubRefuses(t *testing.T) {
 	dir, h, f := gardenHost(t, append(append([]issuehost.Issue{}, garden...), outside)...)
 	runRefused(t, h, f, dir, "#3 has no parent\n", "edit", "3", "--part-of", "none")
 	runRefused(t, h, f, dir, "#12 has no parent\n", "edit", "12", "--part-of", "none")
-	runRefused(t, h, f, dir, "#3: part_of unknown id \"#9\"\n", "edit", "3", "--part-of", "9")   // Dropped
+	runRefused(t, h, f, dir, "#3: part of #9, which was closed as not planned\n", "edit", "3", "--part-of", "9")
 	runRefused(t, h, f, dir, "#3: part_of unknown id \"#77\"\n", "edit", "3", "--part-of", "77") // no issue
 	runRefused(t, h, f, dir, "#3: part_of unknown id \"acme/recipes#4\"\n", "edit", "3", "--part-of", "acme/recipes#4")
 	runRefused(t, h, f, dir, "(new): part_of unknown id \"#77\"\n", "add", "x", "--part-of", "77")
@@ -224,7 +224,7 @@ func TestReopenOnGitHub(t *testing.T) {
 		dropped(16, "Old badges", "2025-01-01", "group:Social"),
 	)
 	dir, h, f := gardenHost(t, issues...)
-	runRefused(t, h, f, dir, "#12: needs #9, which was closed as not planned\n", "start", "2")
+	runRefused(t, h, f, dir, "#12: needs #9, which was closed as not planned\n", "start", "12")
 	runOK(t, h, dir, "#9 reopened\n", "reopen", "9")
 	runOK(t, h, dir, "#15 reopened\n", "reopen", "15")
 	runOK(t, h, dir, "#16 reopened\n", "reopen", "16")
@@ -251,4 +251,56 @@ func TestWriteOnGitHubWhenTheHostFails(t *testing.T) {
 	if out != "" || errOut != "gh not logged in: run gh auth login\n" || code != 1 {
 		t.Fatalf("got %q %q %d", out, errOut, code)
 	}
+}
+
+// A problem in the issues blocks only the writes that touch it without fixing it (review H1): here #12 needs
+// the Dropped #9 and #13 is part of it.
+func TestAnExistingProblemInTheIssuesBlocksOnlyTheWritesThatTouchIt(t *testing.T) {
+	issues := append(append([]issuehost.Issue{}, garden...),
+		open(12, "Badges", "group:Social", "needs:#9"),
+		sub(open(13, "Badge icons", "group:Social"), 9),
+	)
+	dir, h, f := gardenHost(t, issues...)
+	runRefused(t, h, f, dir, "#12: needs #9, which was closed as not planned\n", "start", "12")
+	runRefused(t, h, f, dir, "#13: part of #9, which was closed as not planned\n", "edit", "13", "--title", "Icons")
+	runOK(t, h, dir, "2-post-a-harvest\n", "start", "2")
+	runOK(t, h, dir, "#12 edited\n", "edit", "12", "--remove-needs", "9")
+	runOK(t, h, dir, "#13 edited\n", "edit", "13", "--part-of", "none")
+	wrote(t, f, `add labels #2 "running"`, `remove labels #12 "needs:#9"`, `remove parent #13`)
+	runOK(t, h, dir, "", "check")
+}
+
+// A task with a problem can be dropped: the problem leaves with it.
+func TestDropATaskWithAProblem(t *testing.T) {
+	issues := append(append([]issuehost.Issue{}, garden...), open(12, "Badges", "group:Social", "needs:#9"))
+	dir, h, f := gardenHost(t, issues...)
+	runOK(t, h, dir, "#12 dropped\n", "drop", "12")
+	wrote(t, f, `close #12 as not planned`)
+}
+
+// show prints a task even while the issues have a problem elsewhere.
+func TestShowWhileTheIssuesHaveAProblem(t *testing.T) {
+	issues := append(append([]issuehost.Issue{}, garden...), open(12, "Badges", "group:Social", "needs:#9"))
+	dir, h := github(t, "https://github.com/acme/garden.git", issues...)
+	out, errOut, code := runEnv(h.env(), dir, "show", "5")
+	if out != "#5  Comment on a harvest\nstatus:     open, waiting\ngroup:      Social\nneeds:      #4 (running)\n" ||
+		errOut != "warning: the roadmap has problems:\n#12: needs #9, which was closed as not planned\n" || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+// drop is refused only for what the issues would show afterwards: closed tasks that built on the dropped one
+// are history (review M2).
+func TestDropATaskOnlyClosedTasksBuildOn(t *testing.T) {
+	issues := []issuehost.Issue{
+		open(6, "Spec"),
+		sub(closed(7, "Ticket", "2026-12-01"), 6),
+		closed(8, "Done before", "2026-12-02", "needs:#6"),
+		open(9, "Still open", "after:#10"),
+		open(10, "Later"),
+	}
+	dir, h, f := gardenHost(t, issues...)
+	runOK(t, h, dir, "#6 dropped\n", "drop", "6")
+	runRefused(t, h, f, dir, "#9: after #10, which was closed as not planned\n", "drop", "10")
+	wrote(t, f, `close #6 as not planned`)
 }

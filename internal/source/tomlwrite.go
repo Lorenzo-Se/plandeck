@@ -12,18 +12,19 @@ import (
 	"github.com/Lorenzo-Se/plandeck/internal/write"
 )
 
-// Begin reads the file once; the write stores its change into exactly these bytes.
-func (s *TOML) Begin() (write.Tx, error) {
+// Begin reads the file once; the write stores its change into exactly these bytes. A file that cannot be
+// read or parsed refuses every write.
+func (s *TOML) Begin(write.Change) (write.Tx, error) {
 	data, err := os.ReadFile(s.path)
 	if err != nil {
 		_, problems := roadmap.Load(s.path, s.display) // the same failure, worded as next and check word it
-		return &tomlTx{s: s, problems: problems}, nil
+		return nil, &write.Refused{Problems: problems}
 	}
 	r, problems := roadmap.Parse(data, s.display)
-	if len(problems) == 0 {
-		problems = roadmap.Check(r)
+	if len(problems) > 0 {
+		return nil, &write.Refused{Problems: problems}
 	}
-	return &tomlTx{s: s, data: data, r: r, problems: problems}, nil
+	return &tomlTx{s: s, data: data, r: r, problems: roadmap.Check(r)}, nil
 }
 
 type tomlTx struct {
@@ -34,6 +35,11 @@ type tomlTx struct {
 }
 
 func (tx *tomlTx) Roadmap() (roadmap.Roadmap, []string) { return tx.r, tx.problems }
+
+// Problems are those Check finds in after: the file holds nothing else.
+func (tx *tomlTx) Problems(_ write.Change, after roadmap.Roadmap) []string {
+	return roadmap.Check(after)
+}
 
 // Commit edits the lines of the changed task, makes sure the edited file holds exactly after, and replaces
 // the file, unless someone else wrote it since Begin.
@@ -47,9 +53,6 @@ func (tx *tomlTx) commit(c write.Change, after roadmap.Roadmap) error {
 		return fmt.Errorf("%s: cannot edit %s: %v", tx.s.display, c.ID, err)
 	}
 	r, problems := roadmap.Parse([]byte(edited), tx.s.display)
-	if len(problems) == 0 {
-		problems = roadmap.Check(r)
-	}
 	if len(problems) > 0 || !sameRoadmap(r, after) {
 		return fmt.Errorf("%s: cannot edit %s safely, the file is unchanged", tx.s.display, c.ID)
 	}

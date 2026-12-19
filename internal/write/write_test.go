@@ -15,8 +15,11 @@ type limited struct {
 	committed []Change
 }
 
-func (s *limited) Begin() (Tx, error)                   { return s, nil }
+func (s *limited) Begin(Change) (Tx, error)             { return s, nil }
 func (s *limited) Roadmap() (roadmap.Roadmap, []string) { return s.r, nil }
+func (s *limited) Problems(_ Change, after roadmap.Roadmap) []string {
+	return roadmap.Check(after)
+}
 func (s *limited) Commit(c Change, _ roadmap.Roadmap) (string, error) {
 	s.committed = append(s.committed, c)
 	return c.ID, nil

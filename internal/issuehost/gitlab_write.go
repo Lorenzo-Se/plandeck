@@ -691,6 +691,8 @@ func (g *GitLab) Close(n int, as State) error {
 	return g.update(nd.items[n].ID, in)
 }
 
+func (g *GitLab) DropReason() string { return wontfix }
+
 // Reopen opens issue n again and takes away wontfix, which would make it Dropped once closed again.
 func (g *GitLab) Reopen(n int) error {
 	nd, err := g.resolve([]int{n}, nil)

@@ -211,6 +211,8 @@ func (f *Fake) Close(n int, as State) error {
 	})
 }
 
+func (f *Fake) DropReason() string { return "not planned" }
+
 func (f *Fake) Reopen(n int) error {
 	return f.change(n, func(i *Issue) string {
 		i.State, i.Reason, i.ClosedAt = Open, "", time.Time{}

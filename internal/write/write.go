@@ -1,10 +1,14 @@
 // Package write is the write layer shared by every Roadmap source (ADR-0004). A write command loads the
 // roadmap fresh, applies its Change to it in memory, checks the result like `plandeck check`, and only then
-// lets the source store the change. Any problem refuses the write and the source stays unchanged.
+// lets the source store the change. A problem the change would bring refuses the write, and so does a
+// problem of the changed task that the change leaves as it is; problems elsewhere do not block a write, so
+// that writes can fix them.
 package write
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
 )
@@ -47,30 +51,26 @@ type Change struct {
 
 // Store is a Roadmap source that write commands can change.
 type Store interface {
-	// Begin loads the roadmap fresh for one write.
-	Begin() (Tx, error)
+	// Begin loads the roadmap fresh for the write of c. A *Refused error names why the roadmap cannot be
+	// written at all, such as a file that does not parse.
+	Begin(c Change) (Tx, error)
 }
 
 // Tx is one write in progress on the roadmap a Store loaded.
 type Tx interface {
-	// Roadmap is the roadmap as loaded and the problems Load would report for it; the write layer refuses
-	// to write while there are any.
+	// Roadmap is the roadmap the change applies to and the problems Load reports for the source now.
 	Roadmap() (roadmap.Roadmap, []string)
-	// Commit stores c in the source. The write layer has applied c to Roadmap and checked the result, after,
-	// which is the roadmap the source must hold once c is stored. It returns the task's id: for an add
-	// without one (NewID), the id the source gave the new task. Commit stores nothing when it fails.
+	// Problems returns the problems Load would report once c is stored; after is c applied to Roadmap.
+	Problems(c Change, after roadmap.Roadmap) []string
+	// Commit stores c in the source; after, which passed the checks, is the roadmap the source must hold
+	// once c is stored. It returns the task's id: for an add without one (NewID), the id the source gave the
+	// new task. A source that stores a change in one step stores nothing when it fails; one that needs
+	// several steps (the issue source) says in the error which of them it took before the failure.
 	Commit(c Change, after roadmap.Roadmap) (id string, err error)
 	// CheckParent tells whether the source can store parent as the Parent of child in after (ADR-0006): nil
 	// when it can, a *Refused naming the limit when it cannot, any other error when it could not tell.
-	// The write layer asks it for every add or edit that gives a task a Parent, after Check.
+	// The write layer asks it for every add or edit that gives a task a Parent, after the checks.
 	CheckParent(after roadmap.Roadmap, child, parent string) error
-}
-
-// Restorer is a Tx whose source keeps Dropped tasks (the issue source), so that reopen can bring one back.
-type Restorer interface {
-	// Restored returns the roadmap and its problems as the source would load them were the Dropped task id
-	// done instead; ok is false when id names no Dropped task.
-	Restored(id string) (r roadmap.Roadmap, problems []string, ok bool, err error)
 }
 
 // Result is what a successful write did.
@@ -99,31 +99,17 @@ func Do(s Store, c Change) (Result, error) {
 	if c.Op == Add && c.ID == "" {
 		c.ID = NewID
 	}
-	tx, err := s.Begin()
+	tx, err := s.Begin(c)
 	if err != nil {
 		return Result{}, err
 	}
 	before, problems := tx.Roadmap()
-	if rs, ok := tx.(Restorer); ok && c.Op == Reopen {
-		if _, _, found := find(before, c.ID); !found {
-			r, p, dropped, err := rs.Restored(c.ID)
-			if err != nil {
-				return Result{}, err
-			}
-			if dropped {
-				before, problems = r, p
-			}
-		}
-	}
-	if len(problems) > 0 {
-		return Result{}, &Refused{Problems: problems}
-	}
 	after, res, refusal := apply(before, c)
 	if refusal != nil {
 		return Result{}, refusal
 	}
-	if problems := roadmap.Check(after); len(problems) > 0 {
-		return Result{}, &Refused{Problems: problems}
+	if blocking := blocking(c.ID, problems, tx.Problems(c, after)); len(blocking) > 0 {
+		return Result{}, &Refused{Problems: blocking}
 	}
 	if c.PartOf != nil && *c.PartOf != "" {
 		if err := tx.CheckParent(after, c.ID, *c.PartOf); err != nil {
@@ -136,6 +122,43 @@ func Do(s Store, c Change) (Result, error) {
 	}
 	res.ID = id
 	return res, nil
+}
+
+// blocking returns the problems that refuse a change of task id from a roadmap with the problems before to one
+// with the problems after: those the change brings, or else, when it fixes none, those of task id it leaves.
+func blocking(id string, before, after []string) []string {
+	var brought, left []string
+	for _, p := range after {
+		switch {
+		case !slices.Contains(before, p):
+			brought = append(brought, p)
+		case concerns(p, id):
+			left = append(left, p)
+		}
+	}
+	if len(brought) > 0 {
+		return brought
+	}
+	for _, p := range before {
+		if !slices.Contains(after, p) {
+			return nil // the change fixes a problem
+		}
+	}
+	return left
+}
+
+// concerns reports whether problem is a problem of task id: one of its own lines ("<id>: ..."), or a cycle
+// through it.
+func concerns(problem, id string) bool {
+	if strings.HasPrefix(problem, id+": ") {
+		return true
+	}
+	for _, prefix := range []string{"cycle: ", "parent cycle: "} {
+		if chain, ok := strings.CutPrefix(problem, prefix); ok {
+			return slices.Contains(strings.Split(chain, " -> "), id)
+		}
+	}
+	return false
 }
 
 // apply returns r with c applied, leaving r unchanged.

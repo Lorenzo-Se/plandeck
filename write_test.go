@@ -285,3 +285,79 @@ func TestShowOnTheIssueSource(t *testing.T) {
 		t.Fatalf("show: got %q %q %d", out, errOut, code)
 	}
 }
+
+// brokenRunning has a problem already: A.2 runs while A.1, which it needs, is open.
+const brokenRunning = `[[group]]
+name = "A"
+
+[[group.task]]
+id = "A.1"
+title = "First"
+status = "open"
+
+[[group.task]]
+id = "A.2"
+title = "Second"
+status = "running"
+needs = ["A.1"]
+
+[[group.task]]
+id = "A.3"
+title = "Third"
+status = "open"
+`
+
+// A problem the roadmap has already refuses only the writes that touch it without fixing it; writes elsewhere
+// and writes that fix it go through.
+func TestAnExistingProblemBlocksOnlyTheWritesThatTouchIt(t *testing.T) {
+	for _, c := range []struct {
+		args        []string
+		out, errOut string
+		code        int
+		old, new    string // the file's change; "" for none
+	}{
+		{[]string{"start", "A.3"}, "A.3-third\n", "", 0, "title = \"Third\"\nstatus = \"open\"", "title = \"Third\"\nstatus = \"running\""},
+		{[]string{"stop", "A.2"}, "A.2 stopped\n", "", 0, "status = \"running\"", "status = \"open\""},
+		{[]string{"done", "A.1"}, "A.1 done\n", "", 0, "title = \"First\"\nstatus = \"open\"", "title = \"First\"\nstatus = \"done\""},
+		{[]string{"edit", "A.2", "--remove-needs", "A.1"}, "A.2 edited\n", "", 0, "needs = [\"A.1\"]\n", ""},
+		{[]string{"edit", "A.2", "--title", "Later"}, "", "A.2: running but needs A.1, which is not done\n", 1, "", ""},
+		{[]string{"done", "A.2"}, "", "A.2: done but needs A.1, which is not done\n", 1, "", ""},
+		{[]string{"edit", "A.3", "--needs", "A.2"}, "A.3 edited\n", "", 0, "title = \"Third\"\nstatus = \"open\"\n", "title = \"Third\"\nstatus = \"open\"\nneeds = [\"A.2\"]\n"},
+	} {
+		dir := project(t, brokenRunning)
+		out, errOut, code := runIn(dir, c.args...)
+		if out != c.out || errOut != c.errOut || code != c.code {
+			t.Errorf("%v: got %q %q %d", c.args, out, errOut, code)
+			continue
+		}
+		want := brokenRunning
+		if c.old != "" {
+			want = strings.Replace(brokenRunning, c.old, c.new, 1)
+		}
+		if got := roadmapOf(t, dir); got != want {
+			t.Errorf("%v: file:\n%s", c.args, got)
+		}
+	}
+}
+
+// show prints the task of a roadmap with problems, and the problems as a warning.
+func TestShowOnARoadmapWithProblems(t *testing.T) {
+	out, errOut, code := runIn(project(t, brokenRunning), "show", "A.3")
+	if out != "A.3  Third\nstatus:     open, ready\ngroup:      A\n" ||
+		errOut != "warning: the roadmap has problems:\nA.2: running but needs A.1, which is not done\n" || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+// A file that does not parse refuses every write, also one to another task.
+func TestWritesRefusedOnAFileThatDoesNotParse(t *testing.T) {
+	broken := strings.Replace(handKept, "title = \"Profile\"", "title = Profile", 1)
+	dir := project(t, broken)
+	out, errOut, code := runIn(dir, "start", "A.2")
+	if out != "" || !strings.HasPrefix(errOut, "docs/roadmap.toml:") || code != 1 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+	if got := roadmapOf(t, dir); got != broken {
+		t.Fatalf("file changed:\n%s", got)
+	}
+}

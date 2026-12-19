@@ -12,6 +12,7 @@ import (
 
 	"github.com/Lorenzo-Se/plandeck/internal/issuehost"
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
+	"github.com/Lorenzo-Se/plandeck/internal/write"
 )
 
 // Issues is the issue source: the issues of a repository on its issue host (ADR-0001). Each issue is a task;
@@ -54,8 +55,14 @@ func (s *Issues) read() (roadmap.Roadmap, []string, error) {
 	if err != nil {
 		return roadmap.Roadmap{}, nil, err
 	}
-	r, problems := fromIssues(issues)
-	return r, append(problems, roadmap.Check(r)...), nil
+	r, problems := roadmapOf(issues)
+	return r, problems, nil
+}
+
+// roadmapOf maps issues, ordered by number, to the roadmap and the problems Load reports for them.
+func roadmapOf(issues []issuehost.Issue) (roadmap.Roadmap, []string) {
+	r, problems := fromIssues(issues, false)
+	return r, append(problems, roadmap.Check(r)...)
 }
 
 // fetch reads the issues Load reads, ordered by number.
@@ -121,7 +128,13 @@ func (s *Issues) fetch() ([]issuehost.Issue, error) {
 	return issues, nil
 }
 
-func taskID(n int) string { return "#" + strconv.Itoa(n) }
+// taskID returns the id of the task of issue n; an issue not created yet has number 0.
+func taskID(n int) string {
+	if n == 0 {
+		return write.NewID
+	}
+	return "#" + strconv.Itoa(n)
+}
 
 var depLabel = regexp.MustCompile(`^(needs|after):#([1-9][0-9]*)$`)
 
@@ -139,8 +152,8 @@ func dependency(label string) (kind string, n int, ok bool) {
 // open task on one, or an open task that is part of one, is a problem, as are roadmap labels an open task
 // carries in a form plandeck cannot read.
 // A closed task keeps only its dependencies and Parent among loaded tasks: the others are history outside the
-// window.
-func fromIssues(issues []issuehost.Issue) (roadmap.Roadmap, []string) {
+// window. With keepDropped, an open task keeps its links to Dropped tasks too, for a write that removes them.
+func fromIssues(issues []issuehost.Issue, keepDropped bool) (roadmap.Roadmap, []string) {
 	var problems []string
 	byNumber := map[int]issuehost.Issue{}
 	for _, i := range issues {
@@ -183,7 +196,9 @@ func fromIssues(issues []issuehost.Issue) (roadmap.Roadmap, []string) {
 				dep, loaded := byNumber[n]
 				if loaded && dep.State == issuehost.Dropped {
 					problem("%s %s, which was closed as %s", kind, taskID(n), dep.Reason)
-					continue
+					if !keepDropped || !isOpen {
+						continue
+					}
 				}
 				if !isOpen && !loaded {
 					continue
@@ -211,7 +226,10 @@ func fromIssues(issues []issuehost.Issue) (roadmap.Roadmap, []string) {
 			switch {
 			case loaded && parent.State == issuehost.Dropped:
 				problem("part of %s, which was closed as %s", taskID(i.Parent), parent.Reason)
-			case loaded:
+				if keepDropped && isOpen {
+					t.PartOf = taskID(i.Parent)
+				}
+			case loaded || isOpen: // Load reads the Parents of open tasks; one that is not there is unknown
 				t.PartOf = taskID(i.Parent)
 			}
 		}

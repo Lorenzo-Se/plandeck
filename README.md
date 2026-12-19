@@ -139,7 +139,7 @@ plandeck reads what already exists on the host as it is and reports what is inva
 |---|---|
 | `plandeck next` | One line per ready task: `id  title` |
 | `plandeck check` | Validate the roadmap. Silent with exit 0 when it is fine. Otherwise one line per problem and exit 1. Problems are syntax errors with line numbers, unknown keys and ids, duplicates, `needs` that are not done, cycles of dependencies or parents, labels plandeck cannot read, and dependencies or parents that point at dropped tasks |
-| `plandeck show <id>` | One task with its status, group, dependencies, the tasks that wait for it, its parent, its children and its note |
+| `plandeck show <id>` | One task with its status, group, dependencies, the tasks that wait for it, its parent, its children and its note. On a roadmap with problems it shows the task and prints the problems as a warning |
 | `plandeck serve` | Open the board and the graph in the browser. Runs in the foreground; Ctrl-C ends it |
 | `plandeck init` | Set up the roadmap and print the paragraph for `AGENTS.md`. Without a roadmap file but with a GitHub or GitLab remote it asks for the source (`--issues` or `--toml` skip the question): for issues it creates the labels `running` and `wontfix` where they are missing; for TOML it creates `docs/roadmap.toml` with an example group and refuses if the file exists |
 | `plandeck migrate` | Show which issues moving the TOML roadmap to the issues would create, one line per task with its group, status, dependencies and parent, and every parent the host cannot store (then exit 1). Changes nothing. A roadmap that fails `check` is refused with its problems |
@@ -152,7 +152,7 @@ plandeck reads what already exists on the host as it is and reports what is inva
 
 ### Write commands
 
-The write commands change the roadmap the same way in both sources. Each one loads the roadmap fresh, applies the change, runs the same check as `plandeck check`, and only then writes. A change that would leave a problem, or that the source cannot store, is refused with the problem and exit 1, and nothing changes. There is no `--force`; to bypass the check, edit the file or the issue by hand.
+The write commands change the roadmap the same way in both sources. Each one loads the roadmap fresh, applies the change, runs the same check as `plandeck check`, and only then writes. A change that would bring a problem, or that the source cannot store, is refused with the problem and exit 1, and nothing changes. A problem the roadmap has already blocks only the writes to the task it names that do not fix it: other tasks can still be changed, and the write that fixes it (`stop`, `edit --remove-needs`, `drop`, …) goes through. There is no `--force`; to bypass the check, edit the file or the issue by hand.
 
 | Command | Effect |
 |---|---|

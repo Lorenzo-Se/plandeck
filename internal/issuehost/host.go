@@ -75,6 +75,8 @@ type Writer interface {
 	Comment(n int, body string) error
 	// Close closes issue n as done (Closed) or as not done (Dropped).
 	Close(n int, as State) error
+	// DropReason is the Reason of an issue Close(n, Dropped) closed, as in "closed as not planned".
+	DropReason() string
 	// Reopen opens a closed issue n again.
 	Reopen(n int) error
 	// ParentRules returns the limits of the host's parent link for this repository.

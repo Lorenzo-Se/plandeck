@@ -20,8 +20,10 @@ func (s *Issues) TaskID(arg string) string {
 	return arg
 }
 
-// Begin reads the issues once for a write. Only a host that can be written can begin one.
-func (s *Issues) Begin() (write.Tx, error) {
+// Begin reads the issues once for the write of c, and the closed issues c names that Load leaves out (closed
+// outside the window). For a reopen of a Dropped task, the roadmap holds that task as if it were done, so
+// that reopen can bring it back.
+func (s *Issues) Begin(c write.Change) (write.Tx, error) {
 	w, ok := s.host.(issuehost.Writer)
 	if !ok {
 		return nil, errors.New("plandeck cannot change the issues of this host yet")
@@ -30,13 +32,49 @@ func (s *Issues) Begin() (write.Tx, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, problems := fromIssues(issues)
-	problems = append(problems, roadmap.Check(r)...)
-	byNumber := map[int]issuehost.Issue{}
+	tx := &issuesTx{host: w, list: issues, issues: map[int]issuehost.Issue{}}
 	for _, i := range issues {
-		byNumber[i.Number] = i
+		tx.issues[i.Number] = i
 	}
-	return &issuesTx{host: w, list: issues, issues: byNumber, r: r, problems: problems}, nil
+	var missing []int
+	for _, id := range named(c) {
+		if n, ok := number(id); ok && !slices.Contains(missing, n) {
+			if _, loaded := tx.issues[n]; !loaded {
+				missing = append(missing, n)
+			}
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		found, err := w.Lookup(missing)
+		if err != nil {
+			return nil, err
+		}
+		for _, i := range found {
+			tx.issues[i.Number] = i
+		}
+		tx.list = append(tx.list, found...)
+		slices.SortFunc(tx.list, func(a, b issuehost.Issue) int { return a.Number - b.Number })
+	}
+	_, tx.problems = roadmapOf(tx.list)
+	list := tx.list
+	if n, _ := number(c.ID); c.Op == write.Reopen && tx.issues[n].State == issuehost.Dropped {
+		list = slices.Clone(list)
+		k := slices.IndexFunc(list, func(i issuehost.Issue) bool { return i.Number == n })
+		list[k].State, list[k].Reason = issuehost.Closed, ""
+	}
+	tx.r, _ = fromIssues(list, true)
+	return tx, nil
+}
+
+// named returns the ids of the tasks c names.
+func named(c write.Change) []string {
+	ids := append([]string{c.ID}, c.Needs...)
+	ids = append(ids, c.After...)
+	if c.PartOf != nil {
+		ids = append(ids, *c.PartOf)
+	}
+	return ids
 }
 
 // setupLabels are the labels a repository needs before it holds a roadmap: running marks a running task, and
@@ -57,11 +95,113 @@ type issuesTx struct {
 	host     issuehost.Writer
 	list     []issuehost.Issue       // as read by Begin, ordered by number
 	issues   map[int]issuehost.Issue // the same by number
-	r        roadmap.Roadmap
-	problems []string
+	r        roadmap.Roadmap         // the roadmap of list, with the links of open tasks to Dropped ones
+	problems []string                // the problems Load reports for list
 }
 
 func (tx *issuesTx) Roadmap() (roadmap.Roadmap, []string) { return tx.r, tx.problems }
+
+// Problems reads the issues as they will be once c is stored.
+func (tx *issuesTx) Problems(c write.Change, after roadmap.Roadmap) []string {
+	var problems []string
+	for _, l := range []struct {
+		kind string
+		ids  []string
+	}{{"needs", c.Needs}, {"after", c.After}, {"part_of", partOf(c)}} {
+		for _, id := range l.ids {
+			if _, ok := number(id); !ok {
+				problems = append(problems, fmt.Sprintf("%s: %s unknown id %q", c.ID, l.kind, id))
+			}
+		}
+	}
+	_, more := roadmapOf(tx.stored(c, after))
+	return append(problems, more...)
+}
+
+func partOf(c write.Change) []string {
+	if c.PartOf == nil || *c.PartOf == "" {
+		return nil
+	}
+	return []string{*c.PartOf}
+}
+
+// stored returns the issues as they will be once c is stored; a new issue has number 0.
+func (tx *issuesTx) stored(c write.Change, after roadmap.Roadmap) []issuehost.Issue {
+	list := make([]issuehost.Issue, len(tx.list))
+	for k, i := range tx.list {
+		i.Labels = slices.Clone(i.Labels)
+		list[k] = i
+	}
+	if c.Op == write.Add {
+		d := draft(c)
+		return append(list, issuehost.Issue{Title: d.Title, Body: d.Body, State: issuehost.Open, Labels: d.Labels, Parent: d.Parent})
+	}
+	n, _ := number(c.ID)
+	k := slices.IndexFunc(list, func(i issuehost.Issue) bool { return i.Number == n })
+	if k < 0 {
+		return list
+	}
+	i := &list[k]
+	switch c.Op {
+	case write.Edit:
+		if c.Title != nil {
+			i.Title = *c.Title
+		}
+		add, remove := tx.labelChange(c, after)
+		i.Labels = slices.DeleteFunc(i.Labels, func(l string) bool { return slices.Contains(remove, l) })
+		i.Labels = append(i.Labels, add...)
+		if c.PartOf != nil {
+			i.Parent, _ = number(*c.PartOf)
+			i.OutsideParent = ""
+		}
+	case write.Start:
+		i.Labels = append(i.Labels, running)
+	case write.Stop:
+		i.Labels = slices.DeleteFunc(i.Labels, func(l string) bool { return l == running })
+	case write.Done:
+		i.State = issuehost.Closed
+	case write.Drop:
+		i.State, i.Reason = issuehost.Dropped, tx.host.DropReason()
+	case write.Reopen:
+		i.State, i.Reason = issuehost.Open, ""
+		i.Labels = slices.DeleteFunc(i.Labels, func(l string) bool { return l == running })
+	}
+	return list
+}
+
+// draft is the new issue of an add.
+func draft(c write.Change) issuehost.Draft {
+	d := issuehost.Draft{Title: deref(c.Title), Body: deref(c.Note)}
+	if c.Group != nil && *c.Group != write.Ungrouped {
+		d.Labels = append(d.Labels, groupLabel(*c.Group))
+	}
+	d.Labels = append(d.Labels, depLabels("needs", c.Needs)...)
+	d.Labels = append(d.Labels, depLabels("after", c.After)...)
+	if c.PartOf != nil && *c.PartOf != "" {
+		d.Parent, _ = number(*c.PartOf)
+	}
+	return d
+}
+
+// labelChange returns the labels an edit adds to its issue and those it takes off.
+func (tx *issuesTx) labelChange(c write.Change, after roadmap.Roadmap) (add, remove []string) {
+	n, _ := number(c.ID)
+	if before, now := groupOf(tx.r, c.ID), groupOf(after, c.ID); before != now {
+		for _, l := range tx.issues[n].Labels {
+			if strings.HasPrefix(l, "group:") {
+				remove = append(remove, l)
+			}
+		}
+		if now != Ungrouped {
+			add = append(add, groupLabel(now))
+		}
+	}
+	add = append(add, depLabels("needs", c.Needs)...)
+	add = append(add, depLabels("after", c.After)...)
+	remove = append(remove, depLabels("needs", c.RemoveNeeds)...)
+	remove = append(remove, depLabels("after", c.RemoveAfter)...)
+	return add, remove
+}
 
 // Commit performs c on the host, one host operation after the other. Labels the change needs are created on
 // the host when missing.
@@ -69,16 +209,7 @@ func (tx *issuesTx) Commit(c write.Change, after roadmap.Roadmap) (string, error
 	n, _ := number(c.ID)
 	switch c.Op {
 	case write.Add:
-		d := issuehost.Draft{Title: deref(c.Title), Body: deref(c.Note)}
-		if c.Group != nil && *c.Group != write.Ungrouped {
-			d.Labels = append(d.Labels, groupLabel(*c.Group))
-		}
-		d.Labels = append(d.Labels, depLabels("needs", c.Needs)...)
-		d.Labels = append(d.Labels, depLabels("after", c.After)...)
-		if c.PartOf != nil && *c.PartOf != "" {
-			d.Parent, _ = number(*c.PartOf)
-		}
-		n, err := tx.host.Create(d)
+		n, err := tx.host.Create(draft(c))
 		if err != nil {
 			return "", err
 		}
@@ -114,33 +245,6 @@ func (tx *issuesTx) Commit(c write.Change, after roadmap.Roadmap) (string, error
 	return "", fmt.Errorf("plandeck %s cannot change the issue source yet", c.Op)
 }
 
-// Restored reads the roadmap as if the Dropped issue of id were closed as done, so that reopen can bring it
-// back; an issue closed outside the window is looked up.
-func (tx *issuesTx) Restored(id string) (roadmap.Roadmap, []string, bool, error) {
-	n, ok := number(id)
-	if !ok {
-		return roadmap.Roadmap{}, nil, false, nil
-	}
-	i, loaded := tx.issues[n]
-	if !loaded {
-		found, err := tx.host.Lookup([]int{n})
-		if err != nil || len(found) == 0 {
-			return roadmap.Roadmap{}, nil, false, err
-		}
-		i = found[0]
-		tx.issues[n] = i
-	}
-	if i.State != issuehost.Dropped {
-		return roadmap.Roadmap{}, nil, false, nil
-	}
-	i.State, i.Reason = issuehost.Closed, ""
-	issues := slices.DeleteFunc(slices.Clone(tx.list), func(o issuehost.Issue) bool { return o.Number == n })
-	issues = append(issues, i)
-	slices.SortFunc(issues, func(a, b issuehost.Issue) int { return a.Number - b.Number })
-	r, problems := fromIssues(issues)
-	return r, append(problems, roadmap.Check(r)...), true, nil
-}
-
 // edit changes title and body, then the labels, then the Parent of issue n.
 func (tx *issuesTx) edit(n int, c write.Change, after roadmap.Roadmap) error {
 	if c.Title != nil || c.Note != nil {
@@ -148,21 +252,7 @@ func (tx *issuesTx) edit(n int, c write.Change, after roadmap.Roadmap) error {
 			return err
 		}
 	}
-	var add, remove []string
-	if before, now := groupOf(tx.r, c.ID), groupOf(after, c.ID); before != now {
-		for _, l := range tx.issues[n].Labels {
-			if strings.HasPrefix(l, "group:") {
-				remove = append(remove, l)
-			}
-		}
-		if now != Ungrouped {
-			add = append(add, groupLabel(now))
-		}
-	}
-	add = append(add, depLabels("needs", c.Needs)...)
-	add = append(add, depLabels("after", c.After)...)
-	remove = append(remove, depLabels("needs", c.RemoveNeeds)...)
-	remove = append(remove, depLabels("after", c.RemoveAfter)...)
+	add, remove := tx.labelChange(c, after)
 	if len(add) > 0 {
 		if err := tx.host.AddLabels(n, add); err != nil {
 			return err
@@ -173,16 +263,10 @@ func (tx *issuesTx) edit(n int, c write.Change, after roadmap.Roadmap) error {
 			return err
 		}
 	}
-	if parent := parentOf(after, c.ID); c.PartOf != nil && parent != parentOf(tx.r, c.ID) {
-		p, _ := number(parent) // 0 for none: removes the link
+	if p, _ := number(deref(c.PartOf)); c.PartOf != nil && p != tx.issues[n].Parent { // 0 for none: removes the link
 		return tx.host.SetParent(n, p)
 	}
 	return nil
-}
-
-func parentOf(r roadmap.Roadmap, id string) string {
-	t, _ := taskIn(r, id)
-	return t.PartOf
 }
 
 // groupOf returns the name of the group of task id in r.

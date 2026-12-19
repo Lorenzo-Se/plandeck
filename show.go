@@ -48,18 +48,22 @@ func runShow(args []string, detect func() (source.Source, error), stdout, stderr
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	// A roadmap with problems still shows its tasks: show is how an agent looks at what it has to fix.
 	r, problems := src.Load()
-	if len(problems) > 0 {
+	id = idOf(src, id)
+	s, ok := show(r, id)
+	if !ok {
 		for _, p := range problems {
 			fmt.Fprintln(stderr, p)
 		}
-		return 1
-	}
-	id = idOf(src, id)
-	s, ok := show(roadmap.Build(r).Tasks, id)
-	if !ok {
 		fmt.Fprintf(stderr, "unknown task %q\n", id)
 		return 1
+	}
+	if len(problems) > 0 {
+		fmt.Fprintln(stderr, "warning: the roadmap has problems:")
+		for _, p := range problems {
+			fmt.Fprintln(stderr, p)
+		}
 	}
 	if *asJSON {
 		return printJSON(stdout, s)
@@ -88,17 +92,46 @@ func runShow(args []string, detect func() (source.Source, error), stdout, stderr
 	return 0
 }
 
-// show returns the task id of tasks with its context.
-func show(tasks []roadmap.TaskView, id string) (shown, bool) {
-	byID := map[string]roadmap.TaskView{}
-	for _, t := range tasks {
-		byID[t.ID] = t
+// show returns task id of r with its context. r need not pass Check: an id it does not know shows without
+// title and state.
+func show(r roadmap.Roadmap, id string) (shown, bool) {
+	var tasks []roadmap.Task
+	group := map[string]string{}
+	byID := map[string]roadmap.Task{}
+	for _, g := range r.Groups {
+		for _, t := range g.Tasks {
+			tasks = append(tasks, t)
+			group[t.ID] = g.Name
+			byID[t.ID] = t
+		}
 	}
 	t, ok := byID[id]
 	if !ok {
 		return shown{}, false
 	}
-	refOf := func(id string) ref { return ref{ID: id, Title: byID[id].Title, State: string(byID[id].State)} }
+	state := func(t roadmap.Task) string {
+		switch t.Status {
+		case roadmap.Done:
+			return string(roadmap.StateDone)
+		case roadmap.Running:
+			return string(roadmap.StateRunning)
+		case roadmap.Open:
+			for _, d := range append(slices.Clone(t.Needs), t.After...) {
+				if byID[d].Status != roadmap.Done {
+					return string(roadmap.StateWaiting)
+				}
+			}
+			return string(roadmap.StateReady)
+		}
+		return ""
+	}
+	refOf := func(id string) ref {
+		o, ok := byID[id]
+		if !ok {
+			return ref{ID: id}
+		}
+		return ref{ID: id, Title: o.Title, State: state(o)}
+	}
 	refsOf := func(ids []string) []ref {
 		out := []ref{}
 		for _, id := range ids {
@@ -107,8 +140,8 @@ func show(tasks []roadmap.TaskView, id string) (shown, bool) {
 		return out
 	}
 	s := shown{
-		ID: t.ID, Title: t.Title, Group: t.Group, Status: string(t.Status), State: string(t.State), Note: t.Note,
-		Needs: refsOf(t.Needs), After: refsOf(t.After), NeededBy: []ref{}, Before: []ref{}, Children: refsOf(t.Children),
+		ID: t.ID, Title: t.Title, Group: group[t.ID], Status: string(t.Status), State: state(t), Note: t.Note,
+		Needs: refsOf(t.Needs), After: refsOf(t.After), NeededBy: []ref{}, Before: []ref{}, Children: []ref{},
 	}
 	for _, o := range tasks {
 		if slices.Contains(o.Needs, id) {
@@ -117,19 +150,26 @@ func show(tasks []roadmap.TaskView, id string) (shown, bool) {
 		if slices.Contains(o.After, id) {
 			s.Before = append(s.Before, refOf(o.ID))
 		}
+		if o.PartOf == id {
+			s.Children = append(s.Children, refOf(o.ID))
+		}
 	}
-	if t.Parent != "" {
-		p := refOf(t.Parent)
+	if t.PartOf != "" {
+		p := refOf(t.PartOf)
 		s.Parent = &p
 	}
 	return s, true
 }
 
-// refs prints related tasks as "A.1 (done), A.2 (ready)".
+// refs prints related tasks as "A.1 (done), A.2 (ready)"; an unknown one as "A.9 (unknown)".
 func refs(rs []ref) string {
 	parts := make([]string, len(rs))
 	for i, r := range rs {
-		parts[i] = fmt.Sprintf("%s (%s)", r.ID, r.State)
+		state := r.State
+		if state == "" {
+			state = "unknown"
+		}
+		parts[i] = fmt.Sprintf("%s (%s)", r.ID, state)
 	}
 	return strings.Join(parts, ", ")
 }

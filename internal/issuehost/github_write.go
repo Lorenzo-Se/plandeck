@@ -279,6 +279,8 @@ func (g *GitHub) Close(n int, as State) error {
 	return g.onIssue(n, `mutation($issue:ID!){closeIssue(input:{issueId:$issue,stateReason:`+reason+`}){clientMutationId}}`)
 }
 
+func (g *GitHub) DropReason() string { return "not planned" }
+
 func (g *GitHub) Reopen(n int) error {
 	return g.onIssue(n, `mutation($issue:ID!){reopenIssue(input:{issueId:$issue}){clientMutationId}}`)
 }

@@ -62,14 +62,14 @@ No other changes. Leave tasks the user did not mention as they are.
 
 ## When plandeck reports a problem
 
-`check` and a refused write print one problem per line. Fix every problem before you answer the user.
+`check` and a refused write print one problem per line. Fix every problem before you answer the user. A problem blocks only the writes to the task it names that do not fix it; the write that fixes it goes through, and `show` still shows the task, with the problems as a warning.
 
 | Message | Meaning |
 |---|---|
 | `X: running but needs Y, which is not done` | X cannot run yet. Leave X open (or `stop` it), or finish Y first. Keep the `needs`. |
 | `X: needs unknown id "Y"` (also `after`, `part_of`) | Typo, or Y is missing. Fix the id, or add Y with the user's okay. After `drop Y` it means X still depends on Y: ask the user whether to remove that dependency first. |
 | `cycle: A -> B -> A`, `parent cycle: A -> B -> A` | Two tasks wait on, or contain, each other. One link is wrong; ask the user which. |
-| `X: needs #12, which was closed as not planned`, `X: part of #6, which was closed as not planned` (or `as wontfix`, `as a duplicate`) | X builds on work that was dropped. Ask the user: remove the link (`edit --remove-needs`, `--part-of none`), `reopen` the other task, or drop X. |
+| `X: needs #12, which was closed as not planned`, `X: part of #6, which was closed as not planned` (or `as wontfix`, `as a duplicate`) | X builds on work that was dropped; a refused `drop` of #12 says the same of the open tasks that still build on it. Ask the user: remove the link (`edit --remove-needs`, `--part-of none`), `reopen` the other task, or drop X. |
 | `GitHub allows …`, `GitLab allows …`, `#7 cannot become a GitLab task: …` | The host cannot store that parent. Tell the user and propose another structure. |
 | `X is done (reopen it first)` | Closed tasks stay as they are. `reopen` only when the user wants X worked on again. |
 | `X is already running`, `X is not running`, `X is already done` | The task is not in the state you assumed: `plandeck show X`. |
