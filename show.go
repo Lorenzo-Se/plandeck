@@ -37,7 +37,7 @@ type ref struct {
 }
 
 // runShow prints one task with its context.
-func runShow(args []string, detect func() (source.Source, error), stdout, stderr io.Writer) int {
+func runShow(args []string, p source.Project, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("show", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "print the task as JSON")
@@ -45,7 +45,7 @@ func runShow(args []string, detect func() (source.Source, error), stdout, stderr
 	if !ok {
 		return 2
 	}
-	src, ok := detected(detect, stderr)
+	src, ok := detected(p, stderr)
 	if !ok {
 		return 1
 	}

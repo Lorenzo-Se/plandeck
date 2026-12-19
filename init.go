@@ -56,73 +56,69 @@ const issuesAgentsParagraph = "## Roadmap\n\n" +
 	"and adds tasks or dependencies only after asking. " +
 	"Run `plandeck check` when the issues were changed outside plandeck and fix problems right away.\n"
 
-// runInit sets up the roadmap source of the project in cwd: the issues of its repository (--issues) or
+// runInit sets up the roadmap source of the project in p.Dir: the issues of its repository (--issues) or
 // docs/roadmap.toml (--toml). Without either it asks when the project has no roadmap file but a GitHub or
 // GitLab origin, and otherwise creates docs/roadmap.toml. --source toml|issues stands for --toml|--issues,
 // and --repo for --issues on that repository.
-func runInit(args []string, cwd string, choice source.Choice, env source.Env, stdout, stderr io.Writer) int {
-	want := choice.Source
-	switch want {
-	case "", "toml", "issues":
-	default:
-		fmt.Fprintf(stderr, "--source must be toml or issues, not %q\n", want)
-		return 2
-	}
+func runInit(args []string, p source.Project, stdout, stderr io.Writer) int {
+	want := p.Choice.Source
 	for _, a := range args {
-		var s string
+		var k source.Kind
 		switch a {
 		case "--issues":
-			s = "issues"
+			k = source.KindIssues
 		case "--toml":
-			s = "toml"
+			k = source.KindTOML
 		default:
 			fmt.Fprint(stderr, usage)
 			return 2
 		}
-		if want != "" && want != s {
+		if want != "" && want != k {
 			fmt.Fprintln(stderr, "init sets up one roadmap source: --issues or --toml")
 			return 2
 		}
-		want = s
+		want = k
 	}
-	if choice.Repo != "" {
-		if want == "toml" {
+	if err := p.Choice.Check(); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if p.Choice.Repo != "" {
+		if want == source.KindTOML {
 			fmt.Fprintln(stderr, "--repo names the repository of the issue source; it does not go with --toml")
 			return 2
 		}
-		want = "issues"
+		want = source.KindIssues
 	}
 	if want == "" {
-		want = "toml"
-		if src, err := source.Detect(cwd, source.Choice{}, env); err == nil {
-			if issues, ok := src.(*source.Issues); ok {
-				var answered bool
-				if want, answered = askSource(issues.Key(), stdout); !answered {
-					fmt.Fprintln(stderr, "no answer: run plandeck init --issues or plandeck init --toml")
-					return 1
-				}
+		want = source.KindTOML
+		if src, err := (source.Project{Dir: p.Dir, Env: p.Env}).Detect(); err == nil && src.Kind() == source.KindIssues {
+			var answered bool
+			if want, answered = askSource(src.Key(), stdout); !answered {
+				fmt.Fprintln(stderr, "no answer: run plandeck init --issues or plandeck init --toml")
+				return 1
 			}
 		}
 	}
-	if want == "toml" {
-		return initRoadmap(cwd, stdout, stderr)
+	if want == source.KindTOML {
+		return initRoadmap(p.Dir, stdout, stderr)
 	}
-	return initIssues(cwd, choice.Repo, env, stdout, stderr)
+	return initIssues(p, stdout, stderr)
 }
 
 // askSource asks on stdout whether the roadmap lives in the issues of repo or in docs/roadmap.toml and
 // reads the answer from stdin, asking again until it is one of the two. answered is false when stdin ends
 // first.
-func askSource(repo string, stdout io.Writer) (source string, answered bool) {
+func askSource(repo string, stdout io.Writer) (kind source.Kind, answered bool) {
 	fmt.Fprintf(stdout, "Keep the roadmap in the issues of %s or in docs/roadmap.toml? [issues/toml] ", repo)
 	in := bufio.NewReader(stdin)
 	for {
 		line, err := in.ReadString('\n')
 		switch strings.ToLower(strings.TrimSpace(line)) {
 		case "issues", "i":
-			return "issues", true
+			return source.KindIssues, true
 		case "toml", "t":
-			return "toml", true
+			return source.KindTOML, true
 		}
 		if err != nil {
 			fmt.Fprintln(stdout)
@@ -132,23 +128,19 @@ func askSource(repo string, stdout io.Writer) (source string, answered bool) {
 	}
 }
 
-// initIssues prepares the issues of the project's repository (or of repo) to hold the roadmap and prints the
-// paragraph for AGENTS.md. A roadmap file would win over the issues, so its presence refuses.
-func initIssues(cwd, repo string, env source.Env, stdout, stderr io.Writer) int {
-	if src, err := source.Detect(cwd, source.Choice{Source: "toml"}, env); err == nil {
-		file := src.Key()
-		if rel, err := filepath.Rel(cwd, file); err == nil {
-			file = filepath.ToSlash(rel)
-		}
-		fmt.Fprintf(stderr, "%s holds the roadmap already; plandeck migrate moves it to the issues\n", file)
+// initIssues prepares the issues of the project's repository (or of --repo) to hold the roadmap and prints
+// the paragraph for AGENTS.md. A roadmap file would win over the issues, so its presence refuses.
+func initIssues(p source.Project, stdout, stderr io.Writer) int {
+	if t, err := p.TOML(); err == nil {
+		_, display := t.File()
+		fmt.Fprintf(stderr, "%s holds the roadmap already; plandeck migrate moves it to the issues\n", display)
 		return 1
 	}
-	src, err := source.Detect(cwd, source.Choice{Source: "issues", Repo: repo}, env)
+	issues, err := p.Issues()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	issues := src.(*source.Issues)
 	created, err := issues.Setup()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -156,7 +148,7 @@ func initIssues(cwd, repo string, env source.Env, stdout, stderr io.Writer) int 
 	}
 	switch len(created) {
 	case 0:
-		fmt.Fprintf(stdout, "The labels running and wontfix exist in %s already.\n", issues.Key())
+		fmt.Fprintf(stdout, "The labels %s exist in %s already.\n", and(source.SetupLabels), issues.Key())
 	case 1:
 		fmt.Fprintf(stdout, "Created the label %s in %s.\n", created[0], issues.Key())
 	default:
@@ -164,6 +156,14 @@ func initIssues(cwd, repo string, env source.Env, stdout, stderr io.Writer) int 
 	}
 	fmt.Fprint(stdout, "The roadmap lives in its issues. Add this to AGENTS.md:\n\n"+issuesAgentsParagraph)
 	return 0
+}
+
+// and joins words as "a, b and c".
+func and(words []string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }
 
 // initRoadmap creates docs/roadmap.toml in cwd (never in a parent) and prints the paragraph for AGENTS.md.

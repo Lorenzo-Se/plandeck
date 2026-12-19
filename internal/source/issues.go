@@ -29,6 +29,8 @@ func NewIssues(host issuehost.Host, key, dir string, now func() time.Time) *Issu
 	return &Issues{host: host, key: key, dir: dir, now: now}
 }
 
+func (s *Issues) Kind() Kind { return KindIssues }
+
 func (s *Issues) Key() string { return s.key }
 
 func (s *Issues) Dir() string { return s.dir }

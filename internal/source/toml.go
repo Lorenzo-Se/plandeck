@@ -21,6 +21,8 @@ func NewTOML(path, display string) *TOML {
 	return &TOML{path: path, display: display}
 }
 
+func (s *TOML) Kind() Kind { return KindTOML }
+
 func (s *TOML) Key() string { return s.path }
 
 func (s *TOML) Dir() string { return filepath.Dir(s.path) }

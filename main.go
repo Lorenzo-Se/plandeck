@@ -71,6 +71,7 @@ func run(args []string, cwd string, stdout, stderr io.Writer) int {
 // runWith is run with env reaching the issue hosts.
 func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer) int {
 	choice, args, ok := globalFlags(args)
+	p := source.Project{Dir: cwd, Choice: choice, Env: env}
 	if !ok {
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -84,15 +85,15 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 		fmt.Fprint(stdout, usage)
 		return 0
 	case "init":
-		return runInit(args[1:], cwd, choice, env, stdout, stderr)
+		return runInit(args[1:], p, stdout, stderr)
 	case "start", "stop", "done", "drop", "reopen":
-		return runStateCommand(cmd, args[1:], detect(cwd, choice, env), stdout, stderr)
+		return runStateCommand(cmd, args[1:], p, stdout, stderr)
 	case "add", "edit":
-		return runTask(cmd, args[1:], cwd, detect(cwd, choice, env), stdout, stderr)
+		return runTask(cmd, args[1:], p, stdout, stderr)
 	case "show":
-		return runShow(args[1:], detect(cwd, choice, env), stdout, stderr)
+		return runShow(args[1:], p, stdout, stderr)
 	case "migrate":
-		return runMigrate(args[1:], cwd, choice, env, stdout, stderr)
+		return runMigrate(args[1:], p, stdout, stderr)
 	case "next", "check", "serve":
 	default:
 		fmt.Fprint(stderr, usage)
@@ -116,7 +117,7 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 		return 2
 	}
 
-	src, err := source.Detect(cwd, choice, env)
+	src, err := p.Detect()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -164,11 +165,6 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 	return 0
 }
 
-// detect returns the detection of the roadmap source, for commands that detect it after parsing their own arguments.
-func detect(cwd string, choice source.Choice, env source.Env) func() (source.Source, error) {
-	return func() (source.Source, error) { return source.Detect(cwd, choice, env) }
-}
-
 // globalFlags takes --source and --repo, as "--flag value" or "--flag=value", out of args. ok is false when
 // one lacks its value.
 func globalFlags(args []string) (choice source.Choice, rest []string, ok bool) {
@@ -177,7 +173,7 @@ func globalFlags(args []string) (choice source.Choice, rest []string, ok bool) {
 		name, value, inline := strings.Cut(args[i], "=")
 		switch name {
 		case "--source":
-			field = &choice.Source
+			field = (*string)(&choice.Source)
 		case "--repo":
 			field = &choice.Repo
 		default:

@@ -17,6 +17,7 @@ type fakeSource struct {
 	notices []string
 }
 
+func (f fakeSource) Kind() source.Kind                 { return "fake" }
 func (f fakeSource) Key() string                       { return "fake" }
 func (f fakeSource) Dir() string                       { return f.dir }
 func (f fakeSource) Load() (roadmap.Roadmap, []string) { return f.r, roadmap.Check(f.r) }

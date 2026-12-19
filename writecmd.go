@@ -52,7 +52,7 @@ func parseOneArg(fs *flag.FlagSet, args []string, usage string, stderr io.Writer
 }
 
 // runStateCommand runs a write command that changes one task's state (stateCommands).
-func runStateCommand(cmd string, args []string, detect func() (source.Source, error), stdout, stderr io.Writer) int {
+func runStateCommand(cmd string, args []string, p source.Project, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "print the result as JSON")
@@ -67,7 +67,7 @@ func runStateCommand(cmd string, args []string, detect func() (source.Source, er
 	if !ok {
 		return 2
 	}
-	src, ok := detected(detect, stderr)
+	src, ok := detected(p, stderr)
 	if !ok {
 		return 1
 	}
@@ -99,9 +99,9 @@ func idOf(src source.Source, arg string) string {
 	return arg
 }
 
-// detected returns the roadmap source detect finds; when there is none it prints why and ok is false.
-func detected(detect func() (source.Source, error), stderr io.Writer) (src source.Source, ok bool) {
-	src, err := detect()
+// detected returns the roadmap source of p; when there is none it prints why and ok is false.
+func detected(p source.Project, stderr io.Writer) (src source.Source, ok bool) {
+	src, err := p.Detect()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return nil, false

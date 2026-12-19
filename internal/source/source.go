@@ -22,6 +22,8 @@ import (
 
 // Source is a Roadmap source.
 type Source interface {
+	// Kind is the kind of source: the TOML source numbers no tasks, the issue source numbers new tasks itself.
+	Kind() Kind
 	// Key identifies the project's roadmap on this machine; serve derives its port from it.
 	Key() string
 	// Dir is a folder inside the project; serve lists the git worktrees of the repository that holds it.
@@ -79,11 +81,32 @@ type WorktreeView struct {
 // ErrNone says that no roadmap source applies to the folder.
 var ErrNone = errors.New("no docs/roadmap.toml in this folder or above (run plandeck init)")
 
-// Choice is what the command line chose: --source (toml, issues) and --repo (owner/name). Empty fields leave
-// the choice to the detection.
+// Kind names a Roadmap source, as --source takes it.
+type Kind string
+
+const (
+	KindTOML   Kind = "toml"   // docs/roadmap.toml
+	KindIssues Kind = "issues" // the issues of the repository
+)
+
+// Choice is what the command line chose: --source and --repo (owner/name or host/group/project). Empty fields
+// leave the choice to the detection.
 type Choice struct {
-	Source string
+	Source Kind
 	Repo   string
+}
+
+// Check refuses a choice that names no source: an unknown --source, or --repo with --source toml.
+func (c Choice) Check() error {
+	switch c.Source {
+	case "", KindTOML, KindIssues:
+	default:
+		return fmt.Errorf("--source must be toml or issues, not %q", c.Source)
+	}
+	if c.Source == KindTOML && c.Repo != "" {
+		return errors.New("--repo names the repository of the issue source; it does not go with --source toml")
+	}
+	return nil
 }
 
 // Env is what the detection takes from outside: how to reach an issue host, and the clock.
@@ -96,74 +119,95 @@ type Env struct {
 	Now      func() time.Time // nil: time.Now
 }
 
-// Detect returns the roadmap source of the project that holds cwd (ADR-0001): docs/roadmap.toml in cwd or the
-// nearest parent that has one; else the issues of a GitHub or GitLab origin remote; else ErrNone. --source and
-// --repo override: --repo always means the issues of that repository, owner/name on GitHub or
-// host/group/project on GitLab.
-func Detect(cwd string, choice Choice, env Env) (Source, error) {
-	switch choice.Source {
-	case "", "toml", "issues":
-	default:
-		return nil, fmt.Errorf("--source must be toml or issues, not %q", choice.Source)
+// Project is where a command runs: the folder, what the command line chose and what the detection takes
+// from outside.
+type Project struct {
+	Dir    string
+	Choice Choice
+	Env    Env
+}
+
+// Detect returns the roadmap source of the project (ADR-0001): docs/roadmap.toml in Dir or the nearest parent
+// that has one; else the issues of a GitHub or GitLab origin remote; else ErrNone. --source and --repo
+// override: --repo always means the issues of that repository, owner/name on GitHub or host/group/project on
+// GitLab.
+func (p Project) Detect() (Source, error) {
+	if err := p.Choice.Check(); err != nil {
+		return nil, err
 	}
-	if choice.Source == "toml" && choice.Repo != "" {
-		return nil, errors.New("--repo names the repository of the issue source; it does not go with --source toml")
-	}
-	if choice.Source != "issues" && choice.Repo == "" {
-		if path, ok := find(cwd); ok {
-			display, err := filepath.Rel(cwd, path)
-			if err != nil {
-				display = path
-			}
-			display = filepath.ToSlash(display) // messages read docs/roadmap.toml on every system
-			return NewTOML(path, display), nil
+	if p.Choice.Source != KindIssues && p.Choice.Repo == "" {
+		t, err := p.TOML()
+		if err == nil {
+			return t, nil
 		}
-		if choice.Source == "toml" {
-			return nil, ErrNone
+		if p.Choice.Source == KindTOML {
+			return nil, err
 		}
 	}
+	i, err := p.Issues()
+	if err == nil {
+		return i, nil
+	}
+	if p.Choice.Source != KindIssues && p.Choice.Repo == "" {
+		// The host is not trusted with glab's token until glab is logged in to it, but it may be GitLab.
+		if u, ok := errors.AsType[*unknownHost](err); ok {
+			return nil, fmt.Errorf("%w\norigin is on %s: if that is a GitLab instance, run glab auth login --hostname %s", ErrNone, u.host, u.host)
+		}
+		return nil, ErrNone
+	}
+	return nil, err
+}
+
+// TOML returns the TOML source of docs/roadmap.toml in Dir or the nearest parent that has one, else ErrNone.
+func (p Project) TOML() (*TOML, error) {
+	path, ok := find(p.Dir)
+	if !ok {
+		return nil, ErrNone
+	}
+	display, err := filepath.Rel(p.Dir, path)
+	if err != nil {
+		display = path
+	}
+	return NewTOML(path, filepath.ToSlash(display)), nil // messages read docs/roadmap.toml on every system
+}
+
+// Issues returns the issue source of --repo, or else of the origin remote; the error says why there is none.
+func (p Project) Issues() (*Issues, error) {
 	var r hostRepo
-	if choice.Repo != "" {
+	if p.Choice.Repo != "" {
 		var ok bool
-		if r, ok = parseRepo(choice.Repo); !ok {
-			return nil, fmt.Errorf("--repo must be owner/name or host/group/project, not %q", choice.Repo)
+		if r, ok = parseRepo(p.Choice.Repo); !ok {
+			return nil, fmt.Errorf("--repo must be owner/name or host/group/project, not %q", p.Choice.Repo)
 		}
 	} else {
-		onGitLab := env.OnGitLab
+		onGitLab := p.Env.OnGitLab
 		if onGitLab == nil {
 			onGitLab = func(host string) bool { return issuehost.GitLabKnows(host, issuehost.GitLabExec(host)) }
 		}
 		var err error
-		if r, err = origin(cwd, onGitLab); err != nil {
-			if choice.Source == "issues" {
-				return nil, err
-			}
-			// The host is not trusted with glab's token until glab is logged in to it, but it may be GitLab.
-			if u, ok := errors.AsType[*unknownHost](err); ok {
-				return nil, fmt.Errorf("%w\norigin is on %s: if that is a GitLab instance, run glab auth login --hostname %s", ErrNone, u.host, u.host)
-			}
-			return nil, ErrNone
+		if r, err = origin(p.Dir, onGitLab); err != nil {
+			return nil, err
 		}
 	}
-	now := env.Now
+	now := p.Env.Now
 	if now == nil {
 		now = time.Now
 	}
 	if r.host == "github.com" {
 		owner, name, _ := strings.Cut(r.path, "/")
-		open := env.GitHub
+		open := p.Env.GitHub
 		if open == nil {
 			open = func(owner, name string) issuehost.Host { return issuehost.NewGitHub(owner, name, issuehost.Exec) }
 		}
-		return NewIssues(open(owner, name), "github.com/"+r.path, cwd, now), nil
+		return NewIssues(open(owner, name), "github.com/"+r.path, p.Dir, now), nil
 	}
-	open := env.GitLab
+	open := p.Env.GitLab
 	if open == nil {
 		open = func(host, path string) issuehost.Host {
 			return issuehost.NewGitLab(host, path, issuehost.GitLabExec(host))
 		}
 	}
-	return NewIssues(open(r.host, r.path), r.host+"/"+r.path, cwd, now), nil
+	return NewIssues(open(r.host, r.path), r.host+"/"+r.path, p.Dir, now), nil
 }
 
 // hostRepo is a repository on an issue host: on github.com, path is owner/name; on a GitLab host, the project's

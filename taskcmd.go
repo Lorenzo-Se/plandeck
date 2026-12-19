@@ -109,7 +109,7 @@ func readBody(path, cwd string) (string, error) {
 }
 
 // runTask runs add or edit.
-func runTask(cmd string, args []string, cwd string, detect func() (source.Source, error), stdout, stderr io.Writer) int {
+func runTask(cmd string, args []string, p source.Project, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	f := newTaskFlags(fs)
@@ -132,7 +132,7 @@ func runTask(cmd string, args []string, cwd string, detect func() (source.Source
 	if cmd == "add" {
 		c = write.Change{Op: write.Add, ID: id.value, Title: &arg}
 	}
-	if err := f.change(&c, cwd); err != nil {
+	if err := f.change(&c, p.Dir); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
@@ -142,12 +142,12 @@ func runTask(cmd string, args []string, cwd string, detect func() (source.Source
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
-	src, ok := detected(detect, stderr)
+	src, ok := detected(p, stderr)
 	if !ok {
 		return 1
 	}
 	// The issue source numbers new tasks itself (the host does); the TOML source needs an id.
-	_, numbered := src.(*source.Issues)
+	numbered := src.Kind() == source.KindIssues
 	if cmd == "add" && numbered && id.set {
 		fmt.Fprintln(stderr, "plandeck add: --id does not go with the issue source, which numbers new tasks itself")
 		fmt.Fprintln(stderr, usage)

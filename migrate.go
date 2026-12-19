@@ -12,7 +12,7 @@ import (
 )
 
 // runMigrate moves the TOML roadmap of the project to the issues of its repository: a dry run without --apply.
-func runMigrate(args []string, cwd string, choice source.Choice, env source.Env, stdout, stderr io.Writer) int {
+func runMigrate(args []string, p source.Project, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	apply := fs.Bool("apply", false, "create the issues and remove docs/roadmap.toml")
@@ -24,11 +24,11 @@ func runMigrate(args []string, cwd string, choice source.Choice, env source.Env,
 		fmt.Fprintln(stderr, "usage: plandeck migrate [--apply] [--json] [--repo owner/name|host/group/project]")
 		return 2
 	}
-	if choice.Source != "" {
+	if p.Choice.Source != "" {
 		fmt.Fprintln(stderr, "--source does not go with migrate: it moves docs/roadmap.toml to the issues")
 		return 2
 	}
-	from, err := source.Detect(cwd, source.Choice{Source: "toml"}, env)
+	from, err := p.TOML()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -38,18 +38,17 @@ func runMigrate(args []string, cwd string, choice source.Choice, env source.Env,
 		printLines(stderr, problems)
 		return 1
 	}
-	target, err := source.Detect(cwd, source.Choice{Source: "issues", Repo: choice.Repo}, env)
+	issues, err := p.Issues()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	issues := target.(*source.Issues)
 	m, err := issues.PlanMigration(r)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	_, display := from.(*source.TOML).File()
+	path, display := from.File()
 	result := migration{Repository: issues.Key(), File: display, Issues: []migrated{}, Unstorable: append([]string{}, m.Unstorable...)}
 	for _, t := range m.Order {
 		result.Issues = append(result.Issues, migrated{ID: t.ID, Title: t.Title, Group: t.Group, Status: string(t.Status),
@@ -96,7 +95,6 @@ func runMigrate(args []string, cwd string, choice source.Choice, env source.Env,
 		fmt.Fprintf(stderr, "%s\n%s is unchanged; %d of %d issues were created (listed above)\n", err, display, count, len(m.Order))
 		return 1
 	}
-	path, _ := from.(*source.TOML).File()
 	if err := os.Remove(path); err != nil {
 		if *asJSON {
 			printJSON(stdout, result)

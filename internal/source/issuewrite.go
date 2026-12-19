@@ -73,14 +73,14 @@ func named(c write.Change) []string {
 	return ids
 }
 
-// setupLabels are the labels a repository needs before it holds a roadmap: running marks a running task, and
+// SetupLabels are the labels a repository needs before it holds a roadmap: running marks a running task, and
 // wontfix a Dropped one where the host has no close reason (GitLab).
-var setupLabels = []string{running, "wontfix"}
+var SetupLabels = []string{running, "wontfix"}
 
 // Setup prepares the repository to hold the roadmap: it creates the labels running and wontfix where they
 // are missing and returns those it created. Other labels are created when a write first needs them.
 func (s *Issues) Setup() (created []string, err error) {
-	return s.host.EnsureLabels(setupLabels)
+	return s.host.EnsureLabels(SetupLabels)
 }
 
 type issuesTx struct {
