@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/Lorenzo-Se/plandeck/internal/labels"
 )
 
 // Every write first resolves the node ids it needs in one query, then runs its mutations. Mutations name
@@ -84,23 +86,10 @@ func (g *GitHub) resolve(numbers []int, labels []string) (node, error) {
 	return nd, nil
 }
 
-// labelColor is the color of a label plandeck creates, by the label's kind.
-func labelColor(name string) string {
-	switch {
-	case strings.HasPrefix(name, "needs:"), strings.HasPrefix(name, "after:"):
-		return "c5def5"
-	case strings.HasPrefix(name, "group:"):
-		return "bfd4f2"
-	case name == "running":
-		return "fbca04"
-	}
-	return "ededed"
-}
-
 // labelIDs returns the ids of labels, creating those the repository lacks.
-func (g *GitHub) labelIDs(nd node, labels []string) ([]string, error) {
+func (g *GitHub) labelIDs(nd node, names []string) ([]string, error) {
 	var ids []string
-	for _, l := range labels {
+	for _, l := range names {
 		id := nd.labels[l]
 		if id == "" {
 			var resp struct {
@@ -113,7 +102,7 @@ func (g *GitHub) labelIDs(nd node, labels []string) ([]string, error) {
 				} `json:"data"`
 			}
 			err := g.mutate(`mutation($repo:ID!,$label:String!,$color:String!){createLabel(input:{repositoryId:$repo,name:$label,color:$color}){label{id}}}`,
-				&resp, "-f", "repo="+nd.repo, "-f", "label="+l, "-f", "color="+labelColor(l))
+				&resp, "-f", "repo="+nd.repo, "-f", "label="+l, "-f", "color="+labels.Color(l))
 			if err != nil {
 				return nil, err
 			}

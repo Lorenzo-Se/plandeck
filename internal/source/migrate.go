@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/Lorenzo-Se/plandeck/internal/issuehost"
+	"github.com/Lorenzo-Se/plandeck/internal/labels"
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
 )
 
@@ -82,24 +83,27 @@ func (s *Issues) Migrate(m Migration, created func(id string, n int)) error {
 		return errors.New("the host cannot store every parent")
 	}
 	numbers := map[string]int{}
-	type dep struct{ kind, id string }
+	type dep struct {
+		kind labels.Kind
+		id   string
+	}
 	later := map[int][]dep{} // issue number -> Dependencies added once all issues exist
 	for _, t := range m.Order {
 		d := issuehost.Draft{Title: t.Title, Body: t.Note, Parent: numbers[t.PartOf]}
 		if t.Group != "" {
-			d.Labels = append(d.Labels, groupLabel(t.Group))
+			d.Labels = append(d.Labels, labels.Group(t.Group))
 		}
 		if t.Status == roadmap.Running {
-			d.Labels = append(d.Labels, running)
+			d.Labels = append(d.Labels, labels.Running)
 		}
 		var missing []dep
 		for _, kd := range []struct {
-			kind string
+			kind labels.Kind
 			ids  []string
-		}{{"needs", t.Needs}, {"after", t.After}} {
+		}{{labels.Needs, t.Needs}, {labels.After, t.After}} {
 			for _, id := range kd.ids {
 				if n, ok := numbers[id]; ok {
-					d.Labels = append(d.Labels, kd.kind+":"+taskID(n))
+					d.Labels = append(d.Labels, labels.Dependencies(kd.kind, []string{taskID(n)})...)
 				} else {
 					missing = append(missing, dep{kd.kind, id})
 				}
@@ -118,11 +122,11 @@ func (s *Issues) Migrate(m Migration, created func(id string, n int)) error {
 		if len(later[n]) == 0 {
 			continue
 		}
-		var labels []string
+		var deps []string
 		for _, d := range later[n] {
-			labels = append(labels, d.kind+":"+taskID(numbers[d.id]))
+			deps = append(deps, labels.Dependencies(d.kind, []string{taskID(numbers[d.id])})...)
 		}
-		if err := s.host.AddLabels(n, labels); err != nil {
+		if err := s.host.AddLabels(n, deps); err != nil {
 			return err
 		}
 	}

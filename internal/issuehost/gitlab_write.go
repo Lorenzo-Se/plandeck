@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/Lorenzo-Se/plandeck/internal/labels"
 )
 
 // glTypes are the work item types of a GitLab project and the child types each allows.
@@ -253,9 +255,9 @@ func (w glWriteItem) item(project string) (int, glItem) {
 }
 
 // labelIDs returns the ids of labels, creating those the project and its groups lack.
-func (g *GitLab) labelIDs(nd glNode, labels []string) ([]string, error) {
+func (g *GitLab) labelIDs(nd glNode, names []string) ([]string, error) {
 	var ids []string
-	for _, l := range labels {
+	for _, l := range names {
 		id := nd.labels[l]
 		if id == "" {
 			var created struct {
@@ -264,7 +266,7 @@ func (g *GitLab) labelIDs(nd glNode, labels []string) ([]string, error) {
 				} `json:"label"`
 			}
 			err := g.mutate("labelCreate", "LabelCreateInput", "label{id}",
-				map[string]any{"projectPath": g.path, "title": l, "color": "#" + labelColor(l)}, &created)
+				map[string]any{"projectPath": g.path, "title": l, "color": "#" + labels.Color(l)}, &created)
 			if err != nil {
 				return nil, err
 			}
@@ -728,22 +730,22 @@ func (g *GitLab) Comment(n int, body string) error {
 }
 
 // isWontfix matches the label that marks a closed GitLab issue as Dropped, in any case.
-func isWontfix(title string) bool { return strings.EqualFold(title, wontfix) }
+func isWontfix(title string) bool { return strings.EqualFold(title, labels.Wontfix) }
 
 // Close closes issue n; GitLab has no close reason, so a Dropped issue also gets the wontfix label, in the
 // same call.
 func (g *GitLab) Close(n int, as State) error {
-	var labels []string
+	var add []string
 	if as == Dropped {
-		labels = []string{wontfix}
+		add = []string{labels.Wontfix}
 	}
-	nd, err := g.resolve([]int{n}, labels)
+	nd, err := g.resolve([]int{n}, add)
 	if err != nil {
 		return err
 	}
 	in := map[string]any{"stateEvent": "CLOSE"}
 	if as == Dropped && len(carried(nd.items[n], isWontfix)) == 0 {
-		ids, err := g.labelIDs(nd, labels)
+		ids, err := g.labelIDs(nd, add)
 		if err != nil {
 			return err
 		}
@@ -752,7 +754,7 @@ func (g *GitLab) Close(n int, as State) error {
 	return g.update(nd.items[n].ID, in)
 }
 
-func (g *GitLab) DropReason() string { return wontfix }
+func (g *GitLab) DropReason() string { return labels.Wontfix }
 
 // Reopen opens issue n again and takes away wontfix, which would make it Dropped once closed again.
 func (g *GitLab) Reopen(n int) error {

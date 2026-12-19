@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Lorenzo-Se/plandeck/internal/issuehost"
+	"github.com/Lorenzo-Se/plandeck/internal/labels"
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
 	"github.com/Lorenzo-Se/plandeck/internal/write"
 )
@@ -105,7 +106,7 @@ func (s *Issues) fetch() ([]issuehost.Issue, error) {
 			continue
 		}
 		for _, l := range i.Labels {
-			if _, n, ok := dependency(l); ok {
+			if _, n, ok := labels.Dependency(l); ok {
 				want(n)
 			}
 		}
@@ -136,18 +137,6 @@ func taskID(n int) string {
 		return write.NewID
 	}
 	return "#" + strconv.Itoa(n)
-}
-
-var depLabel = regexp.MustCompile(`^(needs|after):#([1-9][0-9]*)$`)
-
-// dependency reads a needs:#n or after:#n label.
-func dependency(label string) (kind string, n int, ok bool) {
-	m := depLabel.FindStringSubmatch(label)
-	if m == nil {
-		return "", 0, false
-	}
-	n, err := strconv.Atoi(m[2])
-	return m[1], n, err == nil
 }
 
 // fromIssues maps issues, ordered by number, to the roadmap. Dropped issues are left out; a dependency of an
@@ -183,16 +172,16 @@ func fromIssues(issues []issuehost.Issue, keepDropped bool) (roadmap.Roadmap, []
 		}
 		group := ""
 		for _, l := range i.Labels {
+			kind, n, ok := labels.Dependency(l)
+			name, isGroup := labels.GroupName(l)
 			switch {
-			case l == "running":
+			case l == labels.Running:
 				if isOpen {
 					t.Status = roadmap.Running
 				}
-			case strings.HasPrefix(l, "needs:") || strings.HasPrefix(l, "after:"):
-				kind, n, ok := dependency(l)
+			case kind != "":
 				if !ok {
-					name, _, _ := strings.Cut(l, ":")
-					problem("label %q is not %s:#<number>", l, name)
+					problem("label %q is not %s:#<number>", l, kind)
 					continue
 				}
 				dep, loaded := byNumber[n]
@@ -205,13 +194,12 @@ func fromIssues(issues []issuehost.Issue, keepDropped bool) (roadmap.Roadmap, []
 				if !isOpen && !loaded {
 					continue
 				}
-				if kind == "needs" {
+				if kind == labels.Needs {
 					t.Needs = append(t.Needs, taskID(n))
 				} else {
 					t.After = append(t.After, taskID(n))
 				}
-			case strings.HasPrefix(l, "group:"):
-				name := strings.TrimSpace(strings.TrimPrefix(l, "group:"))
+			case isGroup:
 				switch {
 				case name == "":
 					problem("label %q names no group", l)

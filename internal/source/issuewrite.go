@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Lorenzo-Se/plandeck/internal/issuehost"
+	"github.com/Lorenzo-Se/plandeck/internal/labels"
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
 	"github.com/Lorenzo-Se/plandeck/internal/write"
 )
@@ -75,7 +76,7 @@ func named(c write.Change) []string {
 
 // SetupLabels are the labels a repository needs before it holds a roadmap: running marks a running task, and
 // wontfix a Dropped one where the host has no close reason (GitLab).
-var SetupLabels = []string{running, "wontfix"}
+var SetupLabels = []string{labels.Running, labels.Wontfix}
 
 // Setup prepares the repository to hold the roadmap: it creates the labels running and wontfix where they
 // are missing and returns those it created. Other labels are created when a write first needs them.
@@ -99,7 +100,7 @@ func (tx *issuesTx) Problems(c write.Change, after roadmap.Roadmap) []string {
 	for _, l := range []struct {
 		kind string
 		ids  []string
-	}{{"needs", c.Needs}, {"after", c.After}, {"part_of", partOf(c)}} {
+	}{{string(labels.Needs), c.Needs}, {string(labels.After), c.After}, {"part_of", partOf(c)}} {
 		for _, id := range l.ids {
 			if _, ok := number(id); !ok {
 				problems = append(problems, fmt.Sprintf("%s: %s unknown id %q", c.ID, l.kind, id))
@@ -147,16 +148,16 @@ func (tx *issuesTx) stored(c write.Change, after roadmap.Roadmap) []issuehost.Is
 			i.OutsideParent = ""
 		}
 	case write.Start:
-		i.Labels = append(i.Labels, running)
+		i.Labels = append(i.Labels, labels.Running)
 	case write.Stop:
-		i.Labels = slices.DeleteFunc(i.Labels, func(l string) bool { return l == running })
+		i.Labels = slices.DeleteFunc(i.Labels, func(l string) bool { return l == labels.Running })
 	case write.Done:
 		i.State = issuehost.Closed
 	case write.Drop:
 		i.State, i.Reason = issuehost.Dropped, tx.host.DropReason()
 	case write.Reopen:
 		i.State, i.Reason = issuehost.Open, ""
-		i.Labels = slices.DeleteFunc(i.Labels, func(l string) bool { return l == running })
+		i.Labels = slices.DeleteFunc(i.Labels, func(l string) bool { return l == labels.Running })
 	}
 	return list
 }
@@ -165,10 +166,10 @@ func (tx *issuesTx) stored(c write.Change, after roadmap.Roadmap) []issuehost.Is
 func draft(c write.Change) issuehost.Draft {
 	d := issuehost.Draft{Title: deref(c.Title), Body: deref(c.Note)}
 	if c.Group != nil && *c.Group != write.Ungrouped {
-		d.Labels = append(d.Labels, groupLabel(*c.Group))
+		d.Labels = append(d.Labels, labels.Group(*c.Group))
 	}
-	d.Labels = append(d.Labels, depLabels("needs", c.Needs)...)
-	d.Labels = append(d.Labels, depLabels("after", c.After)...)
+	d.Labels = append(d.Labels, labels.Dependencies(labels.Needs, c.Needs)...)
+	d.Labels = append(d.Labels, labels.Dependencies(labels.After, c.After)...)
 	if c.PartOf != nil && *c.PartOf != "" {
 		d.Parent, _ = number(*c.PartOf)
 	}
@@ -180,18 +181,18 @@ func (tx *issuesTx) labelChange(c write.Change, after roadmap.Roadmap) (add, rem
 	n, _ := number(c.ID)
 	if before, now := groupOf(tx.r, c.ID), groupOf(after, c.ID); before != now {
 		for _, l := range tx.issues[n].Labels {
-			if strings.HasPrefix(l, "group:") {
+			if labels.IsGroup(l) {
 				remove = append(remove, l)
 			}
 		}
 		if now != Ungrouped {
-			add = append(add, groupLabel(now))
+			add = append(add, labels.Group(now))
 		}
 	}
-	add = append(add, depLabels("needs", c.Needs)...)
-	add = append(add, depLabels("after", c.After)...)
-	remove = append(remove, depLabels("needs", c.RemoveNeeds)...)
-	remove = append(remove, depLabels("after", c.RemoveAfter)...)
+	add = append(add, labels.Dependencies(labels.Needs, c.Needs)...)
+	add = append(add, labels.Dependencies(labels.After, c.After)...)
+	remove = append(remove, labels.Dependencies(labels.Needs, c.RemoveNeeds)...)
+	remove = append(remove, labels.Dependencies(labels.After, c.RemoveAfter)...)
 	return add, remove
 }
 
@@ -228,8 +229,8 @@ type step struct {
 
 // steps returns the host operations that store c on issue n, in order.
 func (tx *issuesTx) steps(n int, c write.Change, after roadmap.Roadmap) []step {
-	labels := func(verb string, labels []string, do func(int, []string) error) step {
-		return step{fmt.Sprintf("%s the labels %s", verb, quotedList(labels)), func() error { return do(n, labels) }}
+	labelStep := func(verb string, ls []string, do func(int, []string) error) step {
+		return step{fmt.Sprintf("%s the labels %s", verb, quotedList(ls)), func() error { return do(n, ls) }}
 	}
 	switch c.Op {
 	case write.Edit:
@@ -243,19 +244,19 @@ func (tx *issuesTx) steps(n int, c write.Change, after roadmap.Roadmap) []step {
 		}
 		add, remove := tx.labelChange(c, after)
 		if len(remove) > 0 {
-			steps = append(steps, labels("took off", remove, tx.host.RemoveLabels))
+			steps = append(steps, labelStep("took off", remove, tx.host.RemoveLabels))
 		}
 		if len(add) > 0 {
-			steps = append(steps, labels("added", add, tx.host.AddLabels))
+			steps = append(steps, labelStep("added", add, tx.host.AddLabels))
 		}
 		if c.Title != nil || c.Note != nil {
 			steps = append(steps, step{"changed its title or body", func() error { return tx.host.Edit(n, c.Title, c.Note) }})
 		}
 		return steps
 	case write.Start:
-		return []step{labels("added", []string{running}, tx.host.AddLabels)}
+		return []step{labelStep("added", []string{labels.Running}, tx.host.AddLabels)}
 	case write.Stop:
-		return []step{labels("took off", []string{running}, tx.host.RemoveLabels)}
+		return []step{labelStep("took off", []string{labels.Running}, tx.host.RemoveLabels)}
 	case write.Done, write.Drop:
 		var steps []step
 		// The comment comes first: GitHub drops the comment of a close on an issue that is closed already.
@@ -271,8 +272,8 @@ func (tx *issuesTx) steps(n int, c write.Change, after roadmap.Roadmap) []step {
 		var steps []step
 		// A running label left from before the close would make the reopened task running; taken off first, a
 		// failed reopen leaves a closed issue that is no worse.
-		if slices.Contains(tx.issues[n].Labels, running) {
-			steps = append(steps, labels("took off", []string{running}, tx.host.RemoveLabels))
+		if slices.Contains(tx.issues[n].Labels, labels.Running) {
+			steps = append(steps, labelStep("took off", []string{labels.Running}, tx.host.RemoveLabels))
 		}
 		return append(steps, step{"reopened it", func() error { return tx.host.Reopen(n) }})
 	}
@@ -422,24 +423,10 @@ func refuse(format string, args ...any) *write.Refused {
 	return &write.Refused{Problems: []string{fmt.Sprintf(format, args...)}}
 }
 
-// running is the label of a running task (ADR-0002).
-const running = "running"
-
 // number returns the issue number of the task id "#<n>".
 func number(id string) (int, bool) {
 	n, err := strconv.Atoi(strings.TrimPrefix(id, "#"))
 	return n, err == nil && strings.HasPrefix(id, "#")
-}
-
-func groupLabel(name string) string { return "group:" + name }
-
-// depLabels returns the labels of the Dependencies of kind ("needs", "after") on ids.
-func depLabels(kind string, ids []string) []string {
-	var labels []string
-	for _, id := range ids {
-		labels = append(labels, kind+":"+id)
-	}
-	return labels
 }
 
 func deref(s *string) string {

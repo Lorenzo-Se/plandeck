@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Lorenzo-Se/plandeck/internal/labels"
 )
 
 // GitLab is the issue host of a GitLab project, on gitlab.com or self-hosted, reached through
@@ -71,9 +73,6 @@ type glWorkItem struct {
 	} `json:"widgets"`
 }
 
-// wontfix is the label that marks a closed GitLab issue as Dropped: GitLab Free has no close reason.
-const wontfix = "wontfix"
-
 // issue maps the work item of the project project ("group/project").
 func (w glWorkItem) issue(project string) (Issue, error) {
 	n, err := strconv.Atoi(w.IID)
@@ -107,8 +106,8 @@ func (w glWorkItem) issue(project string) (Issue, error) {
 	}
 	if w.State == "CLOSED" {
 		i.State = Closed
-		if slices.ContainsFunc(i.Labels, func(l string) bool { return strings.EqualFold(l, wontfix) }) {
-			i.State, i.Reason = Dropped, wontfix
+		if slices.ContainsFunc(i.Labels, func(l string) bool { return isWontfix(l) }) {
+			i.State, i.Reason = Dropped, labels.Wontfix
 		}
 		if w.ClosedAt != nil {
 			i.ClosedAt = w.ClosedAt.UTC()
