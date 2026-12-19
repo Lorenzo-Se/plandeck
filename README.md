@@ -128,7 +128,7 @@ plandeck loads every open issue, the closed issues open ones depend on or are pa
 
 - **GitHub**: a sub-issue has its parent issue as parent. GitHub allows 8 levels and 100 sub-issues per parent.
 - **GitLab**: a GitLab task under an issue has that issue as parent. Inside a project GitLab allows one level, issue → task, as far as the instance reports its rules (plandeck reads them from your instance and assumes one level when it cannot tell).
-- A parent outside the project (a GitLab epic, an issue in another GitHub repository) is shown as information, "part of &12 (outside this project)", and is not a task of the roadmap.
+- A parent outside the project (a GitLab epic, an issue in another GitHub repository) is shown as information, "part of &12 (outside this project)", and is not a task of the roadmap. `edit --part-of` refuses to replace it on both hosts.
 - `part-of:` labels mean nothing.
 
 plandeck reads what already exists on the host as it is and reports what is invalid (unknown ids, cycles, a running task whose `needs` are open, an open task under a dropped parent) in `check` and the view.

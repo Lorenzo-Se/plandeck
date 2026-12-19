@@ -277,14 +277,18 @@ func groupOf(r roadmap.Roadmap, id string) string {
 
 // CheckParent refuses a Parent beyond the parent rules the host reports (ADR-0006): too many children for
 // one Parent, or a tree deeper than the host allows. It counts what the host holds, also the issues Load does
-// not read (closed outside the window).
+// not read (closed outside the window). An issue whose parent is outside the project keeps it: plandeck
+// shows that parent only as information and does not replace it.
 func (tx *issuesTx) CheckParent(child, parent string) error {
+	c, _ := number(child) // 0 for a new task
+	p, _ := number(parent)
+	if outside := tx.issues[c].OutsideParent; outside != "" {
+		return refuse("%s is part of %s (outside this project)", child, outside)
+	}
 	rules, err := tx.host.ParentRules()
 	if err != nil {
 		return err
 	}
-	c, _ := number(child) // 0 for a new task
-	p, _ := number(parent)
 	if rules.Children > 0 {
 		kids, err := tx.host.Children([]int{p})
 		if err != nil {
