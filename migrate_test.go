@@ -165,7 +165,7 @@ func migrateRefused(t *testing.T, rules issuehost.ParentRules, problems string) 
 	f := h.byRepo["acme/garden"]
 	f.SetRules(rules)
 	out, errOut, code := runEnv(h.env(), dir, "migrate")
-	want := deepTreePlan + "Nothing changed: plandeck migrate --apply refuses while a Parent cannot be stored.\n"
+	want := deepTreePlan + "Nothing changed: plandeck migrate --apply refuses while a parent cannot be stored.\n"
 	if out != want || errOut != problems || code != 1 {
 		t.Fatalf("dry run: got %q %q %d", out, errOut, code)
 	}
@@ -181,13 +181,13 @@ func migrateRefused(t *testing.T, rules issuehost.ParentRules, problems string) 
 
 func TestMigrateRefusesParentsBeyondGitLabsOneLevel(t *testing.T) {
 	migrateRefused(t, issuehost.ParentRules{Host: "GitLab", Levels: 1},
-		"GitLab allows one level: T.3 is part of T.2, which is part of T.1\n"+
-			"GitLab allows one level: T.4 is part of T.3, which is part of T.2\n")
+		"GitLab allows one level: T.3 would be part of T.2, which is part of T.1\n"+
+			"GitLab allows one level: T.4 would be part of T.3, which is part of T.2\n")
 }
 
 func TestMigrateRefusesParentsBeyondTheLevelsAndChildrenTheHostAllows(t *testing.T) {
 	migrateRefused(t, issuehost.ParentRules{Host: "GitHub", Levels: 2, Children: 2},
-		"GitHub allows 2 children per Parent: T.1 has 3\n"+
+		"GitHub allows 2 children per parent: T.1 would have 3\n"+
 			"GitHub allows 2 levels: T.4 would be at level 3\n")
 }
 

@@ -68,7 +68,7 @@ func runMigrate(args []string, cwd string, choice source.Choice, env source.Env,
 		}
 		if len(m.Unstorable) > 0 {
 			if !*asJSON {
-				fmt.Fprintln(stdout, "Nothing changed: plandeck migrate --apply refuses while a Parent cannot be stored.")
+				fmt.Fprintln(stdout, "Nothing changed: plandeck migrate --apply refuses while a parent cannot be stored.")
 			}
 			for _, p := range m.Unstorable {
 				fmt.Fprintln(stderr, p)

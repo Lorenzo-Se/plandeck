@@ -200,10 +200,10 @@ func TestGitHubParentLimits(t *testing.T) {
 		issues = append(issues, sub(open(n, "Child"), 1))
 	}
 	dir, h, f := gardenHost(t, issues...)
-	runRefused(t, h, f, dir, "GitHub allows 8 levels: #9 is at level 8 already\n", "add", "x", "--part-of", "9")
-	runRefused(t, h, f, dir, "GitHub allows 8 levels: #10 under #8 would put #11 at level 9\n", "edit", "10", "--part-of", "8")
-	runRefused(t, h, f, dir, "GitHub allows 100 children per Parent: #1 has 100 already\n", "edit", "10", "--part-of", "1")
-	runRefused(t, h, f, dir, "GitHub allows 100 children per Parent: #1 has 100 already\n", "add", "x", "--part-of", "1")
+	runRefused(t, h, f, dir, "GitHub allows 8 levels: (new) would be at level 9\n", "add", "x", "--part-of", "9")
+	runRefused(t, h, f, dir, "GitHub allows 8 levels: #11 would be at level 9\n", "edit", "10", "--part-of", "8")
+	runRefused(t, h, f, dir, "GitHub allows 100 children per parent: #1 would have 101\n", "edit", "10", "--part-of", "1")
+	runRefused(t, h, f, dir, "GitHub allows 100 children per parent: #1 would have 101\n", "add", "x", "--part-of", "1")
 	runOK(t, h, dir, "#10 edited\n", "edit", "10", "--part-of", "7")
 	runOK(t, h, dir, "#20 edited\n", "edit", "20", "--part-of", "1", "--title", "Child 20") // stays one of the 100
 	wrote(t, f, `set parent #10 #7`, `edit #20 title "Child 20"`)
@@ -213,8 +213,8 @@ func TestGitHubParentLimits(t *testing.T) {
 func TestOneLevelParentRule(t *testing.T) {
 	dir, h, f := gardenHost(t, open(6, "Spec"), sub(open(7, "Ticket"), 6), open(8, "Other"), sub(open(9, "Below other"), 8))
 	f.SetRules(issuehost.ParentRules{Host: "GitLab", Levels: 1})
-	runRefused(t, h, f, dir, "GitLab allows one level: #7 already has a Parent\n", "add", "x", "--part-of", "7")
-	runRefused(t, h, f, dir, "GitLab allows one level: #8 has children\n", "edit", "8", "--part-of", "6")
+	runRefused(t, h, f, dir, "GitLab allows one level: (new) would be part of #7, which is part of #6\n", "add", "x", "--part-of", "7")
+	runRefused(t, h, f, dir, "GitLab allows one level: #9 would be part of #8, which is part of #6\n", "edit", "8", "--part-of", "6")
 	runOK(t, h, dir, "#10 added\n", "add", "x", "--part-of", "6")
 }
 
@@ -334,9 +334,9 @@ func TestParentLimitsCountWhatTheHostHolds(t *testing.T) {
 	}
 	issues = append(issues, sub(closed(68, "Recent leaf", "2026-12-01"), 67)) // at level 8
 	dir, h, f := gardenHost(t, issues...)
-	runRefused(t, h, f, dir, "GitHub allows 100 children per Parent: #1 has 100 already\n", "edit", "2", "--part-of", "1")
-	runRefused(t, h, f, dir, "GitHub allows 8 levels: #2 under #4 would put #36 at level 9\n", "edit", "2", "--part-of", "4")
-	runRefused(t, h, f, dir, "GitHub allows 8 levels: #68 is at level 8 already\n", "add", "x", "--part-of", "68")
+	runRefused(t, h, f, dir, "GitHub allows 100 children per parent: #1 would have 101\n", "edit", "2", "--part-of", "1")
+	runRefused(t, h, f, dir, "GitHub allows 8 levels: #36 would be at level 9\n", "edit", "2", "--part-of", "4")
+	runRefused(t, h, f, dir, "GitHub allows 8 levels: (new) would be at level 9\n", "add", "x", "--part-of", "68")
 	runOK(t, h, dir, "#2 edited\n", "edit", "2", "--part-of", "3")
 	wrote(t, f, `set parent #2 #3`)
 }

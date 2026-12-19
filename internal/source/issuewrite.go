@@ -324,49 +324,38 @@ func (tx *issuesTx) CheckParent(child, parent string) error {
 	if err != nil {
 		return err
 	}
+	t := newParentTree()
+	t.parent[child] = parent
 	if rules.Children > 0 {
 		kids, err := tx.host.Children([]int{p})
 		if err != nil {
 			return err
 		}
-		have := kids[p].Count()
+		t.children[parent] = kids[p].Count() + 1
 		if slices.Contains(kids[p].Numbers, c) {
-			have-- // it stays one of them
-		}
-		if have >= rules.Children {
-			return refuse("%s allows %d children per Parent: %s has %d already", rules.Host, rules.Children, parent, have)
+			t.children[parent]-- // it stays one of them
 		}
 	}
-	if rules.Levels == 0 {
-		return tx.hostCheck(child, parent)
-	}
-	// The top of a tree is at level 0, its children at level 1.
-	parentLevel, err := tx.level(p)
-	if err != nil {
-		return err
-	}
-	if parentLevel >= rules.Levels {
-		if rules.Levels == 1 {
-			return refuse("%s allows one level: %s already has a Parent", rules.Host, parent)
+	deepest := child
+	if rules.Levels > 0 {
+		// The top of a tree is at level 0, its children at level 1.
+		level, err := tx.ancestors(p, t)
+		if err != nil {
+			return err
 		}
-		return refuse("%s allows %d levels: %s is at level %d already", rules.Host, rules.Levels, parent, parentLevel)
-	}
-	deepest, depth, err := tx.deepestBelow(c, rules.Levels-parentLevel)
-	if err != nil {
-		return err
-	}
-	if level := parentLevel + 1 + depth; level > rules.Levels {
-		if rules.Levels == 1 {
-			return refuse("%s allows one level: %s has children", rules.Host, child)
+		if deepest, err = tx.deepestBelow(c, rules.Levels-level, t); err != nil {
+			return err
 		}
-		return refuse("%s allows %d levels: %s under %s would put %s at level %d", rules.Host, rules.Levels, child, parent,
-			taskID(deepest), level)
+	}
+	if lines := t.beyond(rules, []string{parent, deepest}); len(lines) > 0 {
+		return &write.Refused{Problems: lines}
 	}
 	return tx.hostCheck(child, parent)
 }
 
-// level returns how many Parents issue n has above it on the host, reading those Begin did not.
-func (tx *issuesTx) level(n int) (int, error) {
+// ancestors adds the parents above issue n on the host to t, reading those Begin did not, and returns how
+// many there are.
+func (tx *issuesTx) ancestors(n int, t parentTree) (int, error) {
 	level := 0
 	seen := map[int]bool{n: true}
 	for {
@@ -386,36 +375,43 @@ func (tx *issuesTx) level(n int) (int, error) {
 			return level, nil
 		}
 		seen[i.Parent] = true
+		t.parent[taskID(n)] = taskID(i.Parent)
 		n = i.Parent
 		level++
 	}
 }
 
-// deepestBelow returns the issue deepest below issue n on the host and how many levels below n it is (0: n
-// itself; a new task, 0, has nothing below it). It stops looking once it is more than limit levels deep.
-func (tx *issuesTx) deepestBelow(n, limit int) (deepest, depth int, err error) {
-	deepest = n
-	seen := map[int]bool{n: true}
-	for level := []int{n}; n != 0 && depth <= limit; depth++ {
+// deepestBelow returns the id of the issue deepest below issue n on the host (n itself when nothing is below
+// it; a new task, 0, has nothing) and adds the path to it to t. It stops looking more than limit levels down.
+func (tx *issuesTx) deepestBelow(n, limit int, t parentTree) (string, error) {
+	if n == 0 {
+		return taskID(n), nil
+	}
+	deepest := n
+	up := map[int]int{}
+	for level, depth := []int{n}, 0; depth <= limit; depth++ {
 		kids, err := tx.host.Children(level)
 		if err != nil {
-			return 0, 0, err
+			return "", err
 		}
 		var next []int
 		for _, k := range level {
 			for _, c := range kids[k].Numbers {
-				if !seen[c] {
-					seen[c] = true
+				if _, seen := up[c]; !seen && c != n {
+					up[c] = k
 					next = append(next, c)
 				}
 			}
 		}
 		if len(next) == 0 {
-			return deepest, depth, nil
+			break
 		}
 		deepest, level = next[0], next
 	}
-	return deepest, depth, nil
+	for k := deepest; k != n; k = up[k] {
+		t.parent[taskID(k)] = taskID(up[k])
+	}
+	return taskID(deepest), nil
 }
 
 // hostCheck asks the host whether anything is in the way of the Parent link, such as data a GitLab issue

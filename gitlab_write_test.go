@@ -33,7 +33,7 @@ func TestPartOfOnGitLab(t *testing.T) {
 // names as in the way of turning an issue into a GitLab task.
 func TestPartOfOnGitLabRefuses(t *testing.T) {
 	dir, h, f := gitLabHost(t, open(6, "Spec"), sub(open(7, "Ticket"), 6), open(8, "Other"), open(9, "Mockups"))
-	runRefused(t, h, f, dir, "GitLab allows one level: #7 already has a Parent\n", "add", "x", "--part-of", "7")
+	runRefused(t, h, f, dir, "GitLab allows one level: (new) would be part of #7, which is part of #6\n", "add", "x", "--part-of", "7")
 	f.Block(9, "#9 cannot become a GitLab task: it would lose its designs")
 	runRefused(t, h, f, dir, "#9 cannot become a GitLab task: it would lose its designs\n", "edit", "9", "--part-of", "6")
 	f.Block(8, "GitLab allows no task under #8, a GitLab task")
@@ -101,8 +101,8 @@ func TestGitLabParentRulesAtTheCommandLine(t *testing.T) {
 			args []string
 			want string
 		}{
-			{[]string{"add", "x", "--part-of", "7"}, "GitLab allows one level: #7 already has a Parent\n"},
-			{[]string{"edit", "6", "--part-of", "8"}, "GitLab allows one level: #6 has children\n"},
+			{[]string{"add", "x", "--part-of", "7"}, "GitLab allows one level: (new) would be part of #7, which is part of #6\n"},
+			{[]string{"edit", "6", "--part-of", "8"}, "GitLab allows one level: #7 would be part of #6, which is part of #8\n"},
 		} {
 			out, errOut, code := runEnv(env, dir, tc.args...)
 			if out != "" || errOut != tc.want || code != 1 {

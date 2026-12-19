@@ -2,7 +2,6 @@ package source
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/Lorenzo-Se/plandeck/internal/issuehost"
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
@@ -66,39 +65,16 @@ func (s *Issues) PlanMigration(r roadmap.Roadmap) (Migration, error) {
 }
 
 // unstorable returns the Parents of the tasks (ids in file order) that rules do not allow, one line each: a
-// Parent with too many children, then the tasks too deep below the top of their tree (level 0).
+// Parent with too many children, then the tasks too deep below the top of their tree.
 func unstorable(rules issuehost.ParentRules, ids []string, byID map[string]MigratedTask) []string {
-	var lines []string
-	children := map[string]int{}
+	t := newParentTree()
 	for _, id := range ids {
 		if p := byID[id].PartOf; p != "" {
-			children[p]++
+			t.parent[id] = p
+			t.children[p]++
 		}
 	}
-	if rules.Children > 0 {
-		for _, id := range ids {
-			if children[id] > rules.Children {
-				lines = append(lines, fmt.Sprintf("%s allows %d children per Parent: %s has %d", rules.Host, rules.Children, id, children[id]))
-			}
-		}
-	}
-	if rules.Levels > 0 {
-		for _, id := range ids {
-			level := 0
-			for p := byID[id].PartOf; p != ""; p = byID[p].PartOf {
-				level++
-			}
-			switch {
-			case level <= rules.Levels:
-			case rules.Levels == 1:
-				parent := byID[id].PartOf
-				lines = append(lines, fmt.Sprintf("%s allows one level: %s is part of %s, which is part of %s", rules.Host, id, parent, byID[parent].PartOf))
-			default:
-				lines = append(lines, fmt.Sprintf("%s allows %d levels: %s would be at level %d", rules.Host, rules.Levels, id, level))
-			}
-		}
-	}
-	return lines
+	return t.beyond(rules, ids)
 }
 
 // Migrate creates the issues of m in its order, each with its labels and its Parent; Dependencies on an issue
@@ -107,7 +83,7 @@ func unstorable(rules issuehost.ParentRules, ids []string, byID map[string]Migra
 // was created. It refuses, creating nothing, while m has a Parent the host cannot store.
 func (s *Issues) Migrate(m Migration, created func(id string, n int)) error {
 	if len(m.Unstorable) > 0 {
-		return errors.New("the host cannot store every Parent")
+		return errors.New("the host cannot store every parent")
 	}
 	w, ok := s.host.(issuehost.Writer)
 	if !ok {
