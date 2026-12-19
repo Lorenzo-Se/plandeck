@@ -45,3 +45,21 @@ _Avoid_: deleted, cancelled, won't do
 **Write command**:
 A `plandeck` command that changes the roadmap in its **Roadmap source** after checking that the result is still valid.
 _Avoid_: mutation, edit tool
+
+### Flows
+
+**Flow**:
+A path of **Steps** that work in a project travels, defined once as data; a built-in **Flow** follows Matt Pocock's skills, and a user can define their own.
+_Avoid_: workflow, pipeline, process
+
+**Step**:
+One stop on a **Flow**: a skill an agent runs, such as grilling or writing a spec, or an automated action, such as opening or merging a pull request. plandeck recognises a **Step** from what it observes, never from what an agent reports.
+_Avoid_: phase, stage
+
+**Trail**:
+The **Steps** a **Parent** and its children have already passed, each with when it happened and which session took it.
+_Avoid_: history, log, replay
+
+**Loop**:
+The way the children of a **Parent** are worked one after another, driven by a person, by a script (a deterministic **Loop**) or by an orchestrator agent.
+_Avoid_: orchestration, run queue
