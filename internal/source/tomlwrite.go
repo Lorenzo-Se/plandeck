@@ -112,7 +112,7 @@ func taskIn(r roadmap.Roadmap, id string) (roadmap.Task, string) {
 }
 
 // CheckParent allows every Parent: the TOML source stores Parents of any depth and number (ADR-0006).
-func (tx *tomlTx) CheckParent(roadmap.Roadmap, string, string) error { return nil }
+func (tx *tomlTx) CheckParent(string, string) error { return nil }
 
 // sameRoadmap reports whether a and b hold the same groups and tasks; an empty list equals a missing one, and
 // a note's line endings do not count (a multi-line note in a CRLF file reads back with CRLF).

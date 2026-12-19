@@ -229,6 +229,26 @@ func (f *Fake) ParentRules() (ParentRules, error) {
 	return f.rules, nil
 }
 
+func (f *Fake) Children(numbers []int) (map[int]Children, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := map[int]Children{}
+	for _, n := range numbers {
+		var c Children
+		for _, i := range f.issues {
+			if i.Parent == n {
+				c.Numbers = append(c.Numbers, i.Number)
+			}
+		}
+		slices.Sort(c.Numbers)
+		out[n] = c
+	}
+	return out, nil
+}
+
 func (f *Fake) CheckParent(child, parent int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -24,7 +24,7 @@ func (s *limited) Commit(c Change, _ roadmap.Roadmap) (string, error) {
 	s.committed = append(s.committed, c)
 	return c.ID, nil
 }
-func (s *limited) CheckParent(_ roadmap.Roadmap, child, parent string) error {
+func (s *limited) CheckParent(child, parent string) error {
 	s.asked = append(s.asked, [2]string{child, parent})
 	if child == "B" {
 		return &Refused{Problems: []string{"the host allows one level: A already has a parent"}}

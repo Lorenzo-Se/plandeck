@@ -81,11 +81,23 @@ type Writer interface {
 	Reopen(n int) error
 	// ParentRules returns the limits of the host's parent link for this repository.
 	ParentRules() (ParentRules, error)
+	// Children returns the children each issue of numbers has on the host, in every state, also those
+	// closed long ago. A number that names no issue has none.
+	Children(numbers []int) (map[int]Children, error)
 	// CheckParent tells whether the host can make parent the Parent of issue child (0: a new issue) without
 	// losing anything: nil when it can, a *Refused naming what is in the way when it cannot, any other error
 	// when it could not tell. It writes nothing.
 	CheckParent(child, parent int) error
 }
+
+// Children are the children of one issue in the host's parent link.
+type Children struct {
+	Numbers []int // those in the repository, ordered by number
+	Outside int   // how many are in other repositories
+}
+
+// Count is how many children there are.
+func (c Children) Count() int { return len(c.Numbers) + c.Outside }
 
 // Refused is a write the host cannot perform; Problem is a complete line naming what is in the way.
 type Refused struct {

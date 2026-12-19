@@ -337,6 +337,67 @@ func (t *glTypes) canParent(n int, parent glItem) error {
 	return &Refused{Problem: fmt.Sprintf("GitLab allows no task under #%d, a GitLab %s", n, strings.ToLower(parent.Type))}
 }
 
+const glChildrenQuery = `query($path:ID!,$iids:[String!]){currentUser{username} project(fullPath:$path){fullPath ` +
+	`workItems(first:100,iids:$iids,types:[ISSUE,TASK]){nodes{iid widgets{type ` +
+	`... on WorkItemWidgetHierarchy{children(first:100){nodes{iid namespace{fullPath}}}}}}}}}`
+
+// Children reads the children of numbers, a batch at a time; of one with more than 100 children it reads the
+// first 100.
+func (g *GitLab) Children(numbers []int) (map[int]Children, error) {
+	out := map[int]Children{}
+	for _, n := range numbers {
+		out[n] = Children{}
+	}
+	for chunk := range slices.Chunk(numbers, glLookupBatch) {
+		iids := make([]string, len(chunk))
+		for k, n := range chunk {
+			iids[k] = strconv.Itoa(n)
+		}
+		list, err := json.Marshal(iids)
+		if err != nil {
+			return nil, err
+		}
+		var project struct {
+			FullPath  string `json:"fullPath"`
+			WorkItems struct {
+				Nodes []struct {
+					IID     string `json:"iid"`
+					Widgets []struct {
+						Type     string `json:"type"`
+						Children struct {
+							Nodes []struct {
+								IID       string `json:"iid"`
+								Namespace struct {
+									FullPath string `json:"fullPath"`
+								} `json:"namespace"`
+							} `json:"nodes"`
+						} `json:"children"`
+					} `json:"widgets"`
+				} `json:"nodes"`
+			} `json:"workItems"`
+		}
+		if err := g.call(glChildrenQuery, &project, "-F", "iids="+string(list)); err != nil {
+			return nil, err
+		}
+		for _, w := range project.WorkItems.Nodes {
+			n, _ := strconv.Atoi(w.IID)
+			var c Children
+			for _, wd := range w.Widgets {
+				for _, k := range wd.Children.Nodes {
+					if i, err := strconv.Atoi(k.IID); err == nil && strings.EqualFold(k.Namespace.FullPath, project.FullPath) {
+						c.Numbers = append(c.Numbers, i)
+					} else {
+						c.Outside++
+					}
+				}
+			}
+			slices.Sort(c.Numbers)
+			out[n] = c
+		}
+	}
+	return out, nil
+}
+
 // mutate runs the GraphQL mutation name with the input in (of GraphQL type inType) and decodes its payload,
 // which selects fields besides errors, into payload (nil: not decoded). A payload with errors failed.
 func (g *GitLab) mutate(name, inType, fields string, in map[string]any, payload any) error {

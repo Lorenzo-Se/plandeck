@@ -55,7 +55,11 @@ func glabScript(t *testing.T, reported bool) issuehost.Runner {
 		}
 		const user = `"currentUser":{"username":"plandeck-test"}`
 		item := func(n int, title, typ string, parent int) string {
-			h := `{"type":"HIERARCHY","hasChildren":` + fmt.Sprint(n == 6) + `,"children":{"nodes":[]},"parent":null}`
+			children := `[]`
+			if n == 6 {
+				children = `[{"iid":"7","namespace":{"fullPath":"acme/garden"}}]`
+			}
+			h := `{"type":"HIERARCHY","hasChildren":` + fmt.Sprint(n == 6) + `,"children":{"nodes":` + children + `},"parent":null}`
 			if parent != 0 {
 				h = fmt.Sprintf(`{"type":"HIERARCHY","hasChildren":false,"children":{"nodes":[]},"parent":{"iid":"%d","workItemType":{"name":"Issue"},"namespace":{"fullPath":"acme/garden"}}}`, parent)
 			}

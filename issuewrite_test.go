@@ -317,3 +317,24 @@ func TestWritesNameAnIssueClosedLongAgo(t *testing.T) {
 	wrote(t, f, `create label "needs:#12"`, `create #14 "Follow-up" labels "needs:#12"`, `set parent #2 #12`)
 	runOK(t, h, dir, "", "check")
 }
+
+// The parent limits count what the host holds, also the issues Load does not read (review M3).
+func TestParentLimitsCountWhatTheHostHolds(t *testing.T) {
+	issues := []issuehost.Issue{open(1, "Top"), open(2, "Loose"), open(3, "Other top"), sub(open(4, "Below other"), 3)}
+	for n := 100; n < 200; n++ { // #1 has 100 children, closed long ago
+		issues = append(issues, sub(closed(n, "Old child", "2025-01-01"), 1))
+	}
+	for n, parent := 30, 2; n < 37; n, parent = n+1, n { // seven levels below #2, closed long ago: #36 at level 7
+		issues = append(issues, sub(closed(n, "Old level", "2025-01-01"), parent))
+	}
+	for n, parent := 60, 0; n < 68; n, parent = n+1, n { // #60 to #67, closed long ago: #67 at level 7
+		issues = append(issues, sub(closed(n, "Old tree", "2025-01-01"), parent))
+	}
+	issues = append(issues, sub(closed(68, "Recent leaf", "2026-12-01"), 67)) // at level 8
+	dir, h, f := gardenHost(t, issues...)
+	runRefused(t, h, f, dir, "GitHub allows 100 children per Parent: #1 has 100 already\n", "edit", "2", "--part-of", "1")
+	runRefused(t, h, f, dir, "GitHub allows 8 levels: #2 under #4 would put #36 at level 9\n", "edit", "2", "--part-of", "4")
+	runRefused(t, h, f, dir, "GitHub allows 8 levels: #68 is at level 8 already\n", "add", "x", "--part-of", "68")
+	runOK(t, h, dir, "#2 edited\n", "edit", "2", "--part-of", "3")
+	wrote(t, f, `set parent #2 #3`)
+}

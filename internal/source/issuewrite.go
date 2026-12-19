@@ -276,33 +276,35 @@ func groupOf(r roadmap.Roadmap, id string) string {
 }
 
 // CheckParent refuses a Parent beyond the parent rules the host reports (ADR-0006): too many children for
-// one Parent, or a tree deeper than the host allows. It counts the tasks of the roadmap; issues the roadmap
-// does not load (closed outside the window) are not counted.
-func (tx *issuesTx) CheckParent(after roadmap.Roadmap, child, parent string) error {
+// one Parent, or a tree deeper than the host allows. It counts what the host holds, also the issues Load does
+// not read (closed outside the window).
+func (tx *issuesTx) CheckParent(child, parent string) error {
 	rules, err := tx.host.ParentRules()
 	if err != nil {
 		return err
 	}
-	parents := map[string]string{}
-	children := map[string][]string{}
-	for _, g := range after.Groups {
-		for _, t := range g.Tasks {
-			if t.PartOf != "" {
-				parents[t.ID] = t.PartOf
-				children[t.PartOf] = append(children[t.PartOf], t.ID)
-			}
+	c, _ := number(child) // 0 for a new task
+	p, _ := number(parent)
+	if rules.Children > 0 {
+		kids, err := tx.host.Children([]int{p})
+		if err != nil {
+			return err
 		}
-	}
-	if rules.Children > 0 && len(children[parent]) > rules.Children {
-		return refuse("%s allows %d children per Parent: %s has %d already", rules.Host, rules.Children, parent, len(children[parent])-1)
+		have := kids[p].Count()
+		if slices.Contains(kids[p].Numbers, c) {
+			have-- // it stays one of them
+		}
+		if have >= rules.Children {
+			return refuse("%s allows %d children per Parent: %s has %d already", rules.Host, rules.Children, parent, have)
+		}
 	}
 	if rules.Levels == 0 {
 		return tx.hostCheck(child, parent)
 	}
 	// The top of a tree is at level 0, its children at level 1.
-	parentLevel := 0
-	for p := parents[parent]; p != ""; p = parents[p] {
-		parentLevel++
+	parentLevel, err := tx.level(p)
+	if err != nil {
+		return err
 	}
 	if parentLevel >= rules.Levels {
 		if rules.Levels == 1 {
@@ -310,14 +312,71 @@ func (tx *issuesTx) CheckParent(after roadmap.Roadmap, child, parent string) err
 		}
 		return refuse("%s allows %d levels: %s is at level %d already", rules.Host, rules.Levels, parent, parentLevel)
 	}
-	deepest, depth := deepestBelow(children, child)
+	deepest, depth, err := tx.deepestBelow(c, rules.Levels-parentLevel)
+	if err != nil {
+		return err
+	}
 	if level := parentLevel + 1 + depth; level > rules.Levels {
 		if rules.Levels == 1 {
 			return refuse("%s allows one level: %s has children", rules.Host, child)
 		}
-		return refuse("%s allows %d levels: %s under %s would put %s at level %d", rules.Host, rules.Levels, child, parent, deepest, level)
+		return refuse("%s allows %d levels: %s under %s would put %s at level %d", rules.Host, rules.Levels, child, parent,
+			taskID(deepest), level)
 	}
 	return tx.hostCheck(child, parent)
+}
+
+// level returns how many Parents issue n has above it on the host, reading those Begin did not.
+func (tx *issuesTx) level(n int) (int, error) {
+	level := 0
+	seen := map[int]bool{n: true}
+	for {
+		i, ok := tx.issues[n]
+		if !ok {
+			found, err := tx.host.Lookup([]int{n})
+			if err != nil {
+				return 0, err
+			}
+			if len(found) == 0 {
+				return level, nil
+			}
+			i = found[0]
+			tx.issues[n] = i
+		}
+		if i.Parent == 0 || seen[i.Parent] {
+			return level, nil
+		}
+		seen[i.Parent] = true
+		n = i.Parent
+		level++
+	}
+}
+
+// deepestBelow returns the issue deepest below issue n on the host and how many levels below n it is (0: n
+// itself; a new task, 0, has nothing below it). It stops looking once it is more than limit levels deep.
+func (tx *issuesTx) deepestBelow(n, limit int) (deepest, depth int, err error) {
+	deepest = n
+	seen := map[int]bool{n: true}
+	for level := []int{n}; n != 0 && depth <= limit; depth++ {
+		kids, err := tx.host.Children(level)
+		if err != nil {
+			return 0, 0, err
+		}
+		var next []int
+		for _, k := range level {
+			for _, c := range kids[k].Numbers {
+				if !seen[c] {
+					seen[c] = true
+					next = append(next, c)
+				}
+			}
+		}
+		if len(next) == 0 {
+			return deepest, depth, nil
+		}
+		deepest, level = next[0], next
+	}
+	return deepest, depth, nil
 }
 
 // hostCheck asks the host whether anything is in the way of the Parent link, such as data a GitLab issue
@@ -330,17 +389,6 @@ func (tx *issuesTx) hostCheck(child, parent string) error {
 		return refuse("%s", r.Problem)
 	}
 	return err
-}
-
-// deepestBelow returns the task deepest below id and how many levels below id it is (0: id itself).
-func deepestBelow(children map[string][]string, id string) (string, int) {
-	deepest, depth := id, 0
-	for _, c := range children[id] {
-		if d, n := deepestBelow(children, c); n+1 > depth {
-			deepest, depth = d, n+1
-		}
-	}
-	return deepest, depth
 }
 
 func refuse(format string, args ...any) *write.Refused {

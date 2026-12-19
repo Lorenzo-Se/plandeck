@@ -221,3 +221,33 @@ func TestGitHubEnsureLabels(t *testing.T) {
 		t.Fatalf("got %q %v, calls %q", created, err, rec.calls)
 	}
 }
+
+// Children reads the sub-issues of several issues in one query; a number that is no issue has none. The reply
+// is recorded from Lorenzo-Se/plandeck, where #15 to #28 are sub-issues of #6.
+func TestGitHubChildren(t *testing.T) {
+	gh, rec := github(t, reply{file: "children.json", code: 1, stderr: "gh: Could not resolve to an Issue with the number of 9999."})
+	got, err := gh.Children([]int{6, 15, 9999})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []int
+	for n := 15; n <= 28; n++ {
+		want = append(want, n)
+	}
+	if !reflect.DeepEqual(got[6].Numbers, want) || got[6].Outside != 0 || got[15].Count() != 0 || got[9999].Count() != 0 {
+		t.Fatalf("got %v", got)
+	}
+	if q := arg(rec.calls[0], "query"); !strings.Contains(q, "i6:issue(number:6){subIssues(first:100){nodes{number repository{nameWithOwner}}}}") {
+		t.Fatalf("query %q", q)
+	}
+}
+
+// A sub-issue in another repository counts, but has no number here.
+func TestGitHubChildrenOutside(t *testing.T) {
+	gh, _ := github(t, reply{body: `{"data":{"repository":{"i6":{"subIssues":{"nodes":[` +
+		`{"number":7,"repository":{"nameWithOwner":"lorenzo-se/Plandeck"}},{"number":3,"repository":{"nameWithOwner":"acme/other"}}]}}}}}`})
+	got, err := gh.Children([]int{6})
+	if err != nil || !reflect.DeepEqual(got[6], Children{Numbers: []int{7}, Outside: 1}) {
+		t.Fatalf("got %v %v", got, err)
+	}
+}

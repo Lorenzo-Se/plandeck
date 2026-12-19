@@ -255,7 +255,7 @@ All logic lives in Go; the web view only displays the model it receives.
 ## Limitations
 
 - The board sorts tasks by their order in the roadmap. It has no dates, so "Done" shows the last task in the roadmap on top, not the last one finished.
-- Issues closed more than 90 days ago are left out unless an open task depends on them or is part of them. The parent limits count only the issues plandeck loaded, so the host may still refuse a write when a parent has old closed children.
+- Issues closed more than 90 days ago are left out of the view unless an open task depends on them or is part of them; a write command still finds them, and the parent limits count every child the host holds. On GitLab, a work item with more than 100 children counts as having 100.
 - Two writes at the same moment can produce a problem together; `check` and the view report it.
 - The graph layout is simple: longest path, barycenter ordering, and edges routed around tasks where possible. Large roadmaps get wide.
 - Prebuilt for macOS on Apple Silicon and Windows (x64, ARM64).

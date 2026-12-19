@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -381,5 +382,21 @@ func TestGitLabEnsureLabels(t *testing.T) {
 	}
 	if got := asJSON(t, glMutation(t, rec.calls[1], "labelCreate")); got != `{"color":"#ededed","projectPath":"acme/garden","title":"wontfix"}` {
 		t.Fatalf("labelCreate %s", got)
+	}
+}
+
+// Children reads the children of several work items in one query; a number that is no work item has none. The
+// reply is recorded anonymously from gitlab.com (currentUser filled in), where #650084 has two GitLab tasks.
+func TestGitLabChildren(t *testing.T) {
+	gl, rec := gitlab(t, "gitlab-org/gitlab", reply{file: "children.json"})
+	got, err := gl.Children([]int{650084, 649865, 99999999})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got[650084], Children{Numbers: []int{650086, 650087}}) || got[649865].Count() != 0 || got[99999999].Count() != 0 {
+		t.Fatalf("got %v", got)
+	}
+	if v := flag(rec.calls[0], "-F"); v != `iids=["650084","649865","99999999"]` {
+		t.Fatalf("iids %q", v)
 	}
 }

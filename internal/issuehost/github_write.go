@@ -3,6 +3,7 @@ package issuehost
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -287,6 +288,63 @@ func (g *GitHub) Reopen(n int) error {
 
 // ParentRules are GitHub's documented sub-issue limits; the API does not report them (ADR-0006).
 func (g *GitHub) ParentRules() (ParentRules, error) { return GitHubRules, nil }
+
+// Children reads the sub-issues of numbers, a batch at a time. GitHub allows 100 per issue, so the first 100
+// are all of them.
+func (g *GitHub) Children(numbers []int) (map[int]Children, error) {
+	out := map[int]Children{}
+	for chunk := range slices.Chunk(numbers, lookupBatch) {
+		var q strings.Builder
+		q.WriteString(`query($owner:String!,$name:String!){repository(owner:$owner,name:$name){`)
+		for _, n := range chunk {
+			fmt.Fprintf(&q, `i%d:issue(number:%d){subIssues(first:100){nodes{number repository{nameWithOwner}}}} `, n, n)
+		}
+		q.WriteString(`}}`)
+		var resp struct {
+			Data struct {
+				Repository map[string]*struct {
+					SubIssues struct {
+						Nodes []struct {
+							Number     int `json:"number"`
+							Repository struct {
+								NameWithOwner string `json:"nameWithOwner"`
+							} `json:"repository"`
+						} `json:"nodes"`
+					} `json:"subIssues"`
+				} `json:"repository"`
+			} `json:"data"`
+			Errors []gqlError `json:"errors"`
+		}
+		if err := g.query(q.String(), &resp); err != nil {
+			return nil, err
+		}
+		// A number that is no issue answers null and a NOT_FOUND error for its alias.
+		var others []gqlError
+		for _, e := range resp.Errors {
+			if e.Type != "NOT_FOUND" || len(e.Path) != 2 {
+				others = append(others, e)
+			}
+		}
+		if len(others) > 0 || resp.Data.Repository == nil {
+			return nil, g.failed(others)
+		}
+		for _, n := range chunk {
+			var c Children
+			if i := resp.Data.Repository[fmt.Sprintf("i%d", n)]; i != nil {
+				for _, s := range i.SubIssues.Nodes {
+					if strings.EqualFold(s.Repository.NameWithOwner, g.repo()) {
+						c.Numbers = append(c.Numbers, s.Number)
+					} else {
+						c.Outside++
+					}
+				}
+			}
+			slices.Sort(c.Numbers)
+			out[n] = c
+		}
+	}
+	return out, nil
+}
 
 // CheckParent has nothing to check: a GitHub issue takes any Parent within the parent rules.
 func (g *GitHub) CheckParent(child, parent int) error { return nil }

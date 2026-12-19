@@ -67,10 +67,10 @@ type Tx interface {
 	// new task. A source that stores a change in one step stores nothing when it fails; one that needs
 	// several steps (the issue source) says in the error which of them it took before the failure.
 	Commit(c Change, after roadmap.Roadmap) (id string, err error)
-	// CheckParent tells whether the source can store parent as the Parent of child in after (ADR-0006): nil
-	// when it can, a *Refused naming the limit when it cannot, any other error when it could not tell.
-	// The write layer asks it for every add or edit that gives a task a Parent, after the checks.
-	CheckParent(after roadmap.Roadmap, child, parent string) error
+	// CheckParent tells whether the source can store parent as the Parent of child (ADR-0006): nil when it
+	// can, a *Refused naming the limit when it cannot, any other error when it could not tell. The write
+	// layer asks it for every add or edit that gives a task a Parent, after the checks.
+	CheckParent(child, parent string) error
 }
 
 // Result is what a successful write did.
@@ -112,7 +112,7 @@ func Do(s Store, c Change) (Result, error) {
 		return Result{}, &Refused{Problems: blocking}
 	}
 	if c.PartOf != nil && *c.PartOf != "" {
-		if err := tx.CheckParent(after, c.ID, *c.PartOf); err != nil {
+		if err := tx.CheckParent(c.ID, *c.PartOf); err != nil {
 			return Result{}, err
 		}
 	}
