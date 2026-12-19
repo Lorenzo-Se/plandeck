@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -146,5 +147,28 @@ func TestMergedModel(t *testing.T) {
 	}
 	if m.Tasks[0].State != StateRunning || !slices.Equal(m.Notices, []string{"x"}) {
 		t.Fatalf("state %s notices %q", m.Tasks[0].State, m.Notices)
+	}
+}
+
+func TestBuildParentsAndOutsideParent(t *testing.T) {
+	outside := task("C", Open, nil, nil)
+	outside.OutsideParent = "octo/elsewhere#12"
+	m := Build(one(task("A", Open, nil, nil), withParent(task("B", Open, nil, nil), "A"), outside))
+	v := byID(m)
+	if v["A"].Parent != "" || !reflect.DeepEqual(v["A"].Children, []string{"B"}) || v["B"].Parent != "A" {
+		t.Fatalf("A = %+v, B = %+v", v["A"], v["B"])
+	}
+	if c := v["C"]; c.Parent != "" || c.OutsideParent != "octo/elsewhere#12" || len(c.Children) != 0 {
+		t.Fatalf("C = %+v", c)
+	}
+	data, err := json.Marshal(v["C"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"outsideParent":"octo/elsewhere#12"`) {
+		t.Fatalf("json %s", data)
+	}
+	if data, _ := json.Marshal(v["A"]); strings.Contains(string(data), "outsideParent") {
+		t.Fatalf("json %s", data)
 	}
 }

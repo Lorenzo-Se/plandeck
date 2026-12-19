@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -20,8 +21,44 @@ const (
 	Done    Status = "done"
 )
 
+// Ungrouped is the Group of a task that has none: of a task added without one, and of an issue without a
+// group label, where it comes last.
+const Ungrouped = "Ungrouped"
+
 type Roadmap struct {
 	Groups []Group `toml:"group"`
+}
+
+// Clone copies r deeply, keeping nil lists nil.
+func (r Roadmap) Clone() Roadmap {
+	if r.Groups == nil {
+		return r
+	}
+	groups := make([]Group, len(r.Groups))
+	for gi, g := range r.Groups {
+		if g.Tasks != nil {
+			tasks := make([]Task, len(g.Tasks))
+			for ti, t := range g.Tasks {
+				t.Needs, t.After = slices.Clone(t.Needs), slices.Clone(t.After)
+				tasks[ti] = t
+			}
+			g.Tasks = tasks
+		}
+		groups[gi] = g
+	}
+	return Roadmap{Groups: groups}
+}
+
+// Find returns where task id is: r.Groups[gi].Tasks[ti].
+func (r Roadmap) Find(id string) (gi, ti int, ok bool) {
+	for gi, g := range r.Groups {
+		for ti, t := range g.Tasks {
+			if t.ID == id {
+				return gi, ti, true
+			}
+		}
+	}
+	return 0, 0, false
 }
 
 type Group struct {
@@ -37,6 +74,10 @@ type Task struct {
 	Needs  []string `toml:"needs"`
 	After  []string `toml:"after"`
 	Note   string   `toml:"note"`
+	Parent string   `toml:"part_of"` // id of the Parent, "" for none
+	// OutsideParent names a parent outside the project, which is no Parent and only shown, as
+	// "owner/repo#12" (ADR-0006). Only the issue source sets it.
+	OutsideParent string `toml:"-"`
 }
 
 // Parse decodes data. Problems are complete lines prefixed with display:

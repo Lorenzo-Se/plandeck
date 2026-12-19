@@ -152,3 +152,76 @@ func TestInitIgnoresParent(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// parents is a roadmap with Parents three levels deep: A.1 <- A.2 <- A.3, and a done Parent B.1 with an open child.
+const parents = `[[group]]
+name = "A"
+[[group.task]]
+id = "A.1"
+title = "Garden app"
+status = "open"
+[[group.task]]
+id = "A.2"
+title = "Harvest posts"
+status = "open"
+part_of = "A.1"
+[[group.task]]
+id = "A.3"
+title = "Photo upload"
+status = "open"
+part_of = "A.2"
+needs = ["B.2"]
+[[group]]
+name = "B"
+[[group.task]]
+id = "B.1"
+title = "Accounts"
+status = "done"
+[[group.task]]
+id = "B.2"
+title = "Login"
+status = "open"
+part_of = "B.1"
+`
+
+func TestCheckAcceptsParentsOfAnyDepth(t *testing.T) {
+	out, errOut, code := runIn(project(t, parents), "check")
+	if out != "" || errOut != "" || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+// A Parent neither waits for its children nor makes them wait: next lists every task whose needs are done.
+func TestNextIgnoresParents(t *testing.T) {
+	out, errOut, code := runIn(project(t, parents), "next")
+	want := "A.1  Garden app\nA.2  Harvest posts\nB.2  Login\n"
+	if out != want || errOut != "" || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+func TestCheckParentProblems(t *testing.T) {
+	dir := project(t, `[[group]]
+name = "A"
+[[group.task]]
+id = "A.1"
+title = "x"
+status = "open"
+part_of = "A.2"
+[[group.task]]
+id = "A.2"
+title = "y"
+status = "open"
+part_of = "A.1"
+[[group.task]]
+id = "A.3"
+title = "z"
+status = "open"
+part_of = "Z.9"
+`)
+	out, errOut, code := runIn(dir, "check")
+	want := "A.3: part_of unknown id \"Z.9\"\nparent cycle: A.1 -> A.2 -> A.1\n"
+	if out != "" || errOut != want || code != 1 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
+	"github.com/Lorenzo-Se/plandeck/internal/source"
 	"github.com/Lorenzo-Se/plandeck/internal/worktree"
 )
 
@@ -58,7 +59,19 @@ func start(t *testing.T, content string) (path string, next func() roadmap.Model
 // serve serves the roadmap at path, opens /api/events with query and returns a function that waits for the next event.
 func serve(t *testing.T, path, query string) func() roadmap.Model {
 	t.Helper()
-	s := New(path, "docs/roadmap.toml")
+	return stream(t, Open(source.NewTOML(path, "docs/roadmap.toml")), query)
+}
+
+// stream serves s, opens /api/events with query and returns a function that waits for the next event.
+func stream(t *testing.T, s *Server, query string) func() roadmap.Model {
+	t.Helper()
+	next, _ := streamAt(t, s, query)
+	return next
+}
+
+// streamAt is stream that also returns the server's URL.
+func streamAt(t *testing.T, s *Server, query string) (next func() roadmap.Model, url string) {
+	t.Helper()
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -107,7 +120,7 @@ func serve(t *testing.T, path, query string) func() roadmap.Model {
 			t.Fatal("no event within 2s")
 			return roadmap.Model{}
 		}
-	}
+	}, ts.URL
 }
 
 func task(m roadmap.Model, id string) roadmap.TaskView {
@@ -228,7 +241,7 @@ func TestEventsInvalidAtStart(t *testing.T) {
 }
 
 func TestServesIndex(t *testing.T) {
-	ts := httptest.NewServer(New("unused", "docs/roadmap.toml").Handler())
+	ts := httptest.NewServer(Open(source.NewTOML("unused", "docs/roadmap.toml")).Handler())
 	defer ts.Close()
 	resp, err := http.Get(ts.URL + "/")
 	if err != nil {
@@ -502,7 +515,7 @@ func TestEventsFilesCapped(t *testing.T) {
 // A page on another site whose name resolves to 127.0.0.1 (DNS rebinding) must not read the model.
 func TestRejectsForeignHost(t *testing.T) {
 	path, _ := start(t, small)
-	ts := httptest.NewServer(New(path, "docs/roadmap.toml").Handler())
+	ts := httptest.NewServer(Open(source.NewTOML(path, "docs/roadmap.toml")).Handler())
 	t.Cleanup(ts.Close)
 	for host, want := range map[string]int{"evil.example": http.StatusForbidden, "evil.example:80": http.StatusForbidden, "localhost:1": http.StatusOK, "[::1]:1": http.StatusOK} {
 		req, err := http.NewRequest("GET", ts.URL+"/", nil)
@@ -527,7 +540,7 @@ func TestChangesOnlyOnRegularList(t *testing.T) {
 	path, add, _ := gitRepo(t)
 	wt := add("feature")
 	write(t, wt, small)
-	s := New(path, "docs/roadmap.toml")
+	s := Open(source.NewTOML(path, "docs/roadmap.toml"))
 	if err := os.Remove(wt); err != nil {
 		t.Fatal(err)
 	}
@@ -685,5 +698,52 @@ func TestEventsNoDriftWithoutSessionLogs(t *testing.T) {
 	m := await(t, serve(t, path, ""), func(m roadmap.Model) bool { return task(m, "a").Status == roadmap.Running })
 	if len(m.Notices) != 0 {
 		t.Fatalf("notices without Claude Code session logs: %q", m.Notices)
+	}
+}
+
+// The view shows where a task belongs: its Parent, and on a Parent its children in file order.
+func TestEventsParents(t *testing.T) {
+	_, next := start(t, `[[group]]
+name = "A"
+[[group.task]]
+id = "A.1"
+title = "Garden app"
+status = "done"
+[[group.task]]
+id = "A.2"
+title = "Harvest posts"
+status = "open"
+part_of = "A.1"
+[[group.task]]
+id = "A.3"
+title = "Photo upload"
+status = "open"
+part_of = "A.2"
+[[group.task]]
+id = "A.4"
+title = "Pickup point"
+status = "open"
+part_of = "A.1"
+`)
+	m := next()
+	if len(m.Problems) != 0 {
+		t.Fatalf("problems: %q", m.Problems)
+	}
+	for _, c := range []struct {
+		id, parent string
+		children   []string
+	}{
+		{"A.1", "", []string{"A.2", "A.4"}},
+		{"A.2", "A.1", []string{"A.3"}},
+		{"A.3", "A.2", []string{}},
+		{"A.4", "A.1", []string{}},
+	} {
+		got := task(m, c.id)
+		if got.Parent != c.parent || !reflect.DeepEqual(got.Children, c.children) {
+			t.Errorf("%s: parent %q children %q, want %q %q", c.id, got.Parent, got.Children, c.parent, c.children)
+		}
+	}
+	if s := task(m, "A.2").State; s != roadmap.StateReady {
+		t.Errorf("A.2 under a done Parent: state %s, want ready", s)
 	}
 }

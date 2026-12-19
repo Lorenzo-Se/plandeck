@@ -18,6 +18,7 @@ export type WorktreeInfo = {
   base: boolean // the worktree serve runs in
   roadmap: boolean // has the roadmap file, so the view can include it; false for the base
   included: boolean
+  task?: string // id of the task it works on, named by its branch (issue source)
   files: FileChange[] // at most 100
   more: number // changed files beyond files
   sessions: Session[] // live sessions working in it, newest activity first
@@ -76,6 +77,9 @@ export type TaskView = {
   title: string
   note?: string
   group: string
+  parent?: string // id of the task this one is part of
+  children: string[] // tasks that are part of this one, file order
+  outsideParent?: string // parent outside the project, as "owner/repo#12": shown, no Parent
   status: Status
   state: State
   needs: string[]

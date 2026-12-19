@@ -31,12 +31,13 @@ type Model struct {
 // view includes it.
 type WorktreeInfo struct {
 	Label    string                `json:"label"`
-	Base     bool                  `json:"base"`     // the worktree serve runs in
-	Roadmap  bool                  `json:"roadmap"`  // has the roadmap file, so the view can include it; false for the base
-	Included bool                  `json:"included"` // Roadmap and not excluded
-	Files    []worktree.FileChange `json:"files"`    // at most MaxFiles, never nil
-	More     int                   `json:"more"`     // changed files beyond Files
-	Sessions []Session             `json:"sessions"` // live sessions working in it, newest activity first, never nil
+	Base     bool                  `json:"base"`           // the worktree serve runs in
+	Roadmap  bool                  `json:"roadmap"`        // has the roadmap file, so the view can include it; false for the base
+	Included bool                  `json:"included"`       // Roadmap and not excluded
+	Task     string                `json:"task,omitempty"` // id of the task it works on, named by its branch (issue source)
+	Files    []worktree.FileChange `json:"files"`          // at most MaxFiles, never nil
+	More     int                   `json:"more"`           // changed files beyond Files
+	Sessions []Session             `json:"sessions"`       // live sessions working in it, newest activity first, never nil
 }
 
 // Session is a live Claude Code session: where it works and what it does, never its prompts, commands or paths.
@@ -59,22 +60,25 @@ type GroupInfo struct {
 }
 
 type TaskView struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	Note         string    `json:"note,omitempty"`
-	Group        string    `json:"group"`
-	Status       Status    `json:"status"`
-	State        State     `json:"state"`
-	Needs        []string  `json:"needs"`
-	After        []string  `json:"after"`
-	Ancestors    []string  `json:"ancestors"`    // transitive over needs and after, file order
-	Descendants  []string  `json:"descendants"`  // transitive over needs and after, file order
-	SkippedAfter []string  `json:"skippedAfter"` // after-ids not done while this task is running or done
-	Open         *Position `json:"open"`         // position in the graph without done tasks; nil for done tasks
-	All          Position  `json:"all"`          // position in the graph with all tasks
-	Critical     bool      `json:"critical"`
-	Origins      []Origin  `json:"origins"`  // branches that changed the task
-	Sessions     []Session `json:"sessions"` // live sessions in the worktrees it runs in, newest activity first
+	ID            string    `json:"id"`
+	Title         string    `json:"title"`
+	Note          string    `json:"note,omitempty"`
+	Group         string    `json:"group"`
+	Parent        string    `json:"parent,omitempty"`        // id of the task this one is part of
+	Children      []string  `json:"children"`                // tasks that are part of this one, file order
+	OutsideParent string    `json:"outsideParent,omitempty"` // parent outside the project, as "owner/repo#12": shown, no Parent
+	Status        Status    `json:"status"`
+	State         State     `json:"state"`
+	Needs         []string  `json:"needs"`
+	After         []string  `json:"after"`
+	Ancestors     []string  `json:"ancestors"`    // transitive over needs and after, file order
+	Descendants   []string  `json:"descendants"`  // transitive over needs and after, file order
+	SkippedAfter  []string  `json:"skippedAfter"` // after-ids not done while this task is running or done
+	Open          *Position `json:"open"`         // position in the graph without done tasks; nil for done tasks
+	All           Position  `json:"all"`          // position in the graph with all tasks
+	Critical      bool      `json:"critical"`
+	Origins       []Origin  `json:"origins"`  // branches that changed the task
+	Sessions      []Session `json:"sessions"` // live sessions in the worktrees it runs in, newest activity first
 }
 
 type Position struct {
@@ -109,12 +113,16 @@ func Build(r Roadmap) Model {
 
 	status := map[string]Status{}
 	index := map[string]int{}
+	children := map[string][]string{}
 	deps := map[string][]string{}            // task -> needs and after
 	dependents := map[string][]string{}      // task -> tasks that need or come after it
 	needsDependents := map[string][]string{} // task -> tasks that need it
 	for i, t := range tasks {
 		status[t.ID] = t.Status
 		index[t.ID] = i
+		if t.Parent != "" {
+			children[t.Parent] = append(children[t.Parent], t.ID)
+		}
 		for _, d := range t.Needs {
 			m.Edges = append(m.Edges, Edge{From: d, To: t.ID, Kind: "needs"})
 			needsDependents[d] = append(needsDependents[d], t.ID)
@@ -151,15 +159,18 @@ func Build(r Roadmap) Model {
 	for _, t := range tasks {
 		v := TaskView{
 			ID: t.ID, Title: t.Title, Note: t.Note, Group: group[t.ID], Status: t.Status,
-			Needs:        orEmpty(t.Needs),
-			After:        orEmpty(t.After),
-			Ancestors:    reach(t.ID, deps, index),
-			Descendants:  reach(t.ID, dependents, index),
-			SkippedAfter: []string{},
-			All:          all[t.ID],
-			Critical:     critNodes[t.ID],
-			Origins:      []Origin{},
-			Sessions:     []Session{},
+			Parent:        t.Parent,
+			OutsideParent: t.OutsideParent,
+			Children:      orEmpty(children[t.ID]),
+			Needs:         orEmpty(t.Needs),
+			After:         orEmpty(t.After),
+			Ancestors:     reach(t.ID, deps, index),
+			Descendants:   reach(t.ID, dependents, index),
+			SkippedAfter:  []string{},
+			All:           all[t.ID],
+			Critical:      critNodes[t.ID],
+			Origins:       []Origin{},
+			Sessions:      []Session{},
 		}
 		if p, ok := open[t.ID]; ok {
 			v.Open = &p

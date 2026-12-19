@@ -13,8 +13,8 @@ import (
 type Kind int
 
 const (
-	Pool    Kind = iota // the base, or a worktree without its own roadmap: shares the base's running tasks
-	Own                 // its own roadmap is merged into the view: checked against the tasks it set running
+	Pool    Kind = iota // the base, or a worktree without a task of its own (no roadmap of its own, no branch naming a task): shares the base's running tasks
+	Own                 // works on tasks of its own (its roadmap is merged into the view, or its branch names a task): checked against those of them that run
 	Ignored             // has its own roadmap, but it is excluded or left out: not checked
 )
 
@@ -26,11 +26,18 @@ type Worktree struct {
 }
 
 // Notices returns the drift notices for tasks (file order) and worktrees (base first), nil when none; without
-// worktrees (outside git) nothing is checked. A running task belongs to every branch that set it running (or,
-// failing that, added it), else to the base; the base's tasks are covered by a session anywhere in the pool.
-func Notices(tasks []roadmap.TaskView, worktrees []Worktree) []string {
+// worktrees (outside git) nothing is checked. runsIn maps a running task's id to the worktrees it runs in, as
+// the roadmap source tells. A running task belongs to every worktree it runs in other than the base, else to
+// the base; the base's tasks are covered by a session anywhere in the pool.
+func Notices(tasks []roadmap.TaskView, runsIn map[string][]string, worktrees []Worktree) []string {
 	if len(worktrees) == 0 {
 		return nil
+	}
+	base := ""
+	for _, w := range worktrees {
+		if w.Base {
+			base = w.Label
+		}
 	}
 	var baseTasks []string
 	branchTasks := map[string][]string{}
@@ -38,19 +45,19 @@ func Notices(tasks []roadmap.TaskView, worktrees []Worktree) []string {
 		if t.State != roadmap.StateRunning {
 			continue
 		}
-		owners := runningIn(t.Origins)
-		for _, b := range owners {
-			branchTasks[b] = append(branchTasks[b], t.ID)
+		owned := false
+		for _, label := range runsIn[t.ID] {
+			if label != base {
+				branchTasks[label] = append(branchTasks[label], t.ID)
+				owned = true
+			}
 		}
-		if len(owners) == 0 {
+		if !owned {
 			baseTasks = append(baseTasks, t.ID)
 		}
 	}
-	base, poolSessions := "", 0
+	poolSessions := 0
 	for _, w := range worktrees {
-		if w.Base {
-			base = w.Label
-		}
 		if w.Kind == Pool {
 			poolSessions += w.Sessions
 		}
@@ -58,7 +65,7 @@ func Notices(tasks []roadmap.TaskView, worktrees []Worktree) []string {
 
 	var notices []string
 	if len(baseTasks) > 0 && poolSessions == 0 {
-		notices = append(notices, runningText(baseTasks, base)+", but no Claude Code session is active there or in a worktree without its own roadmap")
+		notices = append(notices, runningText(baseTasks, base)+", but no Claude Code session is active there or in a worktree without a task of its own")
 	}
 	for _, w := range worktrees {
 		switch {
@@ -72,24 +79,6 @@ func Notices(tasks []roadmap.TaskView, worktrees []Worktree) []string {
 		}
 	}
 	return notices
-}
-
-// runningIn returns the branches a running task runs in: those that set its status, else the branch that added
-// it (Merge marks a new task New, without a status); none when it runs in the base.
-func runningIn(origins []roadmap.Origin) []string {
-	var set, added []string
-	for _, o := range origins {
-		switch {
-		case o.Status == roadmap.Running:
-			set = append(set, o.Branch)
-		case o.New:
-			added = append(added, o.Branch)
-		}
-	}
-	if len(set) > 0 {
-		return set
-	}
-	return added
 }
 
 // runningText words "a is running in label" or "a, b are running in label".

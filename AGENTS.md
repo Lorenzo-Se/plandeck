@@ -2,7 +2,7 @@
 
 ### Issue tracker
 
-Issues live in GitHub Issues at Lorenzo-Se/plandeck, used through the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues at Lorenzo-Se/plandeck and are its roadmap: changed through `plandeck` (create, Parents, dependencies, groups, start, close, drop), otherwise through the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
