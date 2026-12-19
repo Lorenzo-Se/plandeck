@@ -13,7 +13,7 @@ import (
 	"github.com/Lorenzo-Se/plandeck/internal/write"
 )
 
-// stdin is where --body-file - reads the body from.
+// stdin is where --body-file - reads the body from, and where init reads its answer.
 var stdin io.Reader = os.Stdin
 
 // ids is a flag that takes task ids, repeated or separated by commas.
