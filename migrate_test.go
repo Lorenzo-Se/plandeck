@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -187,4 +188,51 @@ func TestMigrateRefusesParentsBeyondTheLevelsAndChildrenTheHostAllows(t *testing
 	migrateRefused(t, issuehost.ParentRules{Host: "GitHub", Levels: 2, Children: 2},
 		"GitHub allows 2 children per Parent: T.1 has 3\n"+
 			"GitHub allows 2 levels: T.4 would be at level 3\n")
+}
+
+// failingCreate is a host whose Create fails once it has created ok issues.
+type failingCreate struct {
+	*issuehost.Fake
+	ok int
+}
+
+func (h *failingCreate) Create(d issuehost.Draft) (int, error) {
+	if h.ok == 0 {
+		return 0, errors.New("gh: network unreachable")
+	}
+	h.ok--
+	return h.Fake.Create(d)
+}
+
+func TestMigrateFailurePartWayKeepsTheFileAndNamesWhatWasCreated(t *testing.T) {
+	dir, h := migrating(t, toMigrate)
+	env := h.env()
+	f := issuehost.NewFake()
+	env.GitHub = func(owner, name string) issuehost.Host { return &failingCreate{f, 2} }
+	out, errOut, code := runEnv(env, dir, "migrate", "--apply")
+	if out != "A.1 -> #1\nA.3 -> #2\n" ||
+		errOut != "gh: network unreachable\ndocs/roadmap.toml is unchanged; 2 of 4 issues were created (listed above)\n" ||
+		code != 1 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+	if roadmapOf(t, dir) != toMigrate {
+		t.Fatal("docs/roadmap.toml changed")
+	}
+}
+
+func TestMigrateRefusesAnInvalidRoadmap(t *testing.T) {
+	dir, h := migrating(t, "[[group]]\nname = \"G\"\n\n[[group.task]]\nid = \"a\"\ntitle = \"A\"\nstatus = \"open\"\nneeds = [\"b\"]\n")
+	out, errOut, code := runEnv(h.env(), dir, "migrate", "--apply")
+	if out != "" || errOut != "a: needs unknown id \"b\"\n" || code != 1 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+	wrote(t, h.byRepo["acme/garden"])
+}
+
+func TestMigrateNeedsARoadmapFile(t *testing.T) {
+	dir, h := github(t, "https://github.com/acme/garden.git", garden...)
+	out, errOut, code := runEnv(h.env(), dir, "migrate")
+	if out != "" || errOut != "no docs/roadmap.toml in this folder or above (run plandeck init)\n" || code != 1 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
 }
