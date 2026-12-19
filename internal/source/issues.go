@@ -32,6 +32,9 @@ func NewIssues(host issuehost.Host, key, dir string, now func() time.Time) *Issu
 
 func (s *Issues) Kind() Kind { return KindIssues }
 
+// BranchID returns the issue number of task id: a branch named <number>-… works on it (branchTask).
+func (s *Issues) BranchID(id string) string { return strings.TrimPrefix(id, "#") }
+
 func (s *Issues) Key() string { return s.key }
 
 func (s *Issues) Dir() string { return s.dir }
@@ -295,7 +298,7 @@ func note(body, url string) string {
 // Refresh; those later reads run in the background, so a slow host never holds up the worktrees. A worktree
 // on a branch named <number>-… works on task #<number>; worktrees hold no roadmap of their own, so nothing is
 // merged.
-func (s *Issues) Watch() Live { return &issuesLive{src: s, errors: []string{}} }
+func (s *Issues) Watch() Live { return &issuesLive{src: s, problems: []string{}} }
 
 // refreshEvery is how often serve reads the issues again; webhooks cannot reach serve (ADR-0003).
 const refreshEvery = 30 * time.Second
@@ -303,16 +306,16 @@ const refreshEvery = 30 * time.Second
 type issuesLive struct {
 	src *Issues
 
-	mu      sync.Mutex
-	read    bool      // the first read happened
-	reading bool      // a read runs in the background
-	due     time.Time // when the next read is due
-	asked   bool      // Refresh asked for a read
-	r       roadmap.Roadmap
-	errors  []string
-	last    time.Time // when the host last answered; zero before it did
-	failed  error     // why the host did not answer the reads since last; nil when it did
-	labels  []string  // labels of the worktrees, in git's order
+	mu       sync.Mutex
+	read     bool      // the first read happened
+	reading  bool      // a read runs in the background
+	due      time.Time // when the next read is due
+	asked    bool      // Refresh asked for a read
+	r        roadmap.Roadmap
+	problems []string
+	last     time.Time // when the host last answered; zero before it did
+	failed   error     // why the host did not answer the reads since last; nil when it did
+	labels   []string  // labels of the worktrees, in git's order
 }
 
 func (l *issuesLive) Poll() bool {
@@ -356,9 +359,9 @@ func (l *issuesLive) load() {
 		l.last, l.failed = now, nil
 	}
 	if len(problems) == 0 {
-		l.r, l.errors = r, []string{}
+		l.r, l.problems = r, []string{}
 	} else {
-		l.errors = problems
+		l.problems = problems
 	}
 }
 
@@ -396,7 +399,7 @@ func (l *issuesLive) View(map[string]bool) View {
 	}
 	return View{
 		Roadmap:   l.r,
-		Problems:  slices.Clone(l.errors),
+		Problems:  slices.Clone(l.problems),
 		Notices:   notices,
 		Worktrees: map[string]WorktreeView{},
 		RunsIn:    runsIn,
@@ -412,5 +415,6 @@ func branchTask(branch string) (id string, ok bool) {
 	if m == nil {
 		return "", false
 	}
-	return "#" + m[1], true
+	n, err := strconv.Atoi(m[1])
+	return taskID(n), err == nil
 }

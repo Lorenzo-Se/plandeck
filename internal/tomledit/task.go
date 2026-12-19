@@ -1,4 +1,4 @@
-package source
+package tomledit
 
 import (
 	"fmt"
@@ -6,21 +6,64 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
-	"github.com/Lorenzo-Se/plandeck/internal/write"
 )
 
-// addTask returns text with the lines of t at the end of its group, or of a new group at the end of the file.
-func addTask(text string, t roadmap.Task, group string) (string, error) {
+// SetStatus returns text with the status of task id set to status.
+func SetStatus(text, id, status string) (string, error) {
+	d, t, err := parseTask(text, id)
+	if err != nil {
+		return "", err
+	}
+	i, ok := d.key(t, "status")
+	if !ok {
+		return "", fmt.Errorf("status missing")
+	}
+	return d.setValue(i, quote(status)), nil
+}
+
+// RemoveTask returns text without the lines of task id.
+func RemoveTask(text, id string) (string, error) {
+	d, t, err := parseTask(text, id)
+	if err != nil {
+		return "", err
+	}
+	return d.removeTask(t), nil
+}
+
+// parseTask parses text and finds task id in it.
+func parseTask(text, id string) (*doc, block, error) {
+	d, err := parseDoc(text)
+	if err != nil {
+		return nil, block{}, err
+	}
+	t, ok := d.find(id)
+	if !ok {
+		return nil, block{}, fmt.Errorf("task not found")
+	}
+	return d, t, nil
+}
+
+// AddTask returns text with the lines of t at the end of group, or of a new group at the end of the file.
+func AddTask(text string, t roadmap.Task, group string) (string, error) {
 	return insertInGroup(text, group, taskLines(t, newline(text)))
 }
 
-// editTask returns text with the fields c changes set on the lines of the task c.ID, which after holds as t.
-// Every step re-reads the text, so each works on the positions the one before left.
-func editTask(text string, c write.Change, t roadmap.Task, group string) (string, error) {
-	var steps []func(d *tomlDoc, tk task) (string, error)
+// Edit is what EditTask changes on the lines of a task. A nil field is left as it is; "" removes its key.
+type Edit struct {
+	Title, Parent, Note *string
+	Group               *string // the task moves to the end of this group when it is in another
+	Needs, After        []string
+	RemoveNeeds         []string
+	RemoveAfter         []string
+}
+
+// EditTask returns text with e applied to the lines of task id. Every step re-reads the text, so each works
+// on the positions the one before left.
+func EditTask(text, id string, e Edit) (string, error) {
+	var steps []func(d *doc, tk block) (string, error)
 	set := func(key string, v *string, literal func(string) string) {
 		if v != nil {
-			steps = append(steps, func(d *tomlDoc, tk task) (string, error) {
+			steps = append(steps, func(d *doc, tk block) (string, error) {
 				if *v == "" {
 					return d.removeKey(tk, key), nil
 				}
@@ -29,27 +72,27 @@ func editTask(text string, c write.Change, t roadmap.Task, group string) (string
 		}
 	}
 	nl := newline(text)
-	set("title", c.Title, quote)
-	set("part_of", c.Parent, quote)
-	set("note", c.Body, func(s string) string { return noteLiteral(s, nl) })
-	for _, e := range []struct {
+	set("title", e.Title, quote)
+	set("part_of", e.Parent, quote)
+	set("note", e.Note, func(s string) string { return noteLiteral(s, nl) })
+	for _, l := range []struct {
 		key         string
 		add, remove []string
-	}{{"needs", c.Needs, c.RemoveNeeds}, {"after", c.After, c.RemoveAfter}} {
-		for _, id := range e.add {
-			steps = append(steps, func(d *tomlDoc, tk task) (string, error) { return d.addElement(tk, e.key, id), nil })
+	}{{"needs", e.Needs, e.RemoveNeeds}, {"after", e.After, e.RemoveAfter}} {
+		for _, id := range l.add {
+			steps = append(steps, func(d *doc, tk block) (string, error) { return d.addElement(tk, l.key, id), nil })
 		}
-		for _, id := range e.remove {
-			steps = append(steps, func(d *tomlDoc, tk task) (string, error) { return d.removeElement(tk, e.key, id) })
+		for _, id := range l.remove {
+			steps = append(steps, func(d *doc, tk block) (string, error) { return d.removeElement(tk, l.key, id) })
 		}
 	}
-	if c.Group != nil {
-		steps = append(steps, func(d *tomlDoc, tk task) (string, error) {
-			if d.groupOf(tk) == group {
+	if e.Group != nil {
+		steps = append(steps, func(d *doc, tk block) (string, error) {
+			if d.groupOf(tk) == *e.Group {
 				return d.text, nil
 			}
 			lines := d.taskText(tk)
-			return insertInGroup(d.removeTask(tk), group, lines)
+			return insertInGroup(d.removeTask(tk), *e.Group, lines)
 		})
 	}
 	for _, step := range steps {
@@ -57,7 +100,7 @@ func editTask(text string, c write.Change, t roadmap.Task, group string) (string
 		if err != nil {
 			return "", err
 		}
-		tk, ok := d.task(t.ID)
+		tk, ok := d.find(id)
 		if !ok {
 			return "", fmt.Errorf("task not found")
 		}
@@ -80,7 +123,7 @@ func insertInGroup(text, group, lines string) (string, error) {
 		if s.header != "[[group]]" {
 			continue
 		}
-		if i, ok := d.key(task{keys: d.keysOf(h)}, "name"); !ok || d.value(i) != group {
+		if i, ok := d.key(block{keys: d.keysOf(h)}, "name"); !ok || d.value(i) != group {
 			continue
 		}
 		last := h + 1
@@ -175,10 +218,10 @@ func noteLiteral(s, nl string) string {
 }
 
 // groupOf returns the name of the group the task tk belongs to.
-func (d *tomlDoc) groupOf(tk task) string {
+func (d *doc) groupOf(tk block) string {
 	for h := tk.header; h >= 0; h-- {
 		if d.stmts[h].header == "[[group]]" {
-			if i, ok := d.key(task{keys: d.keysOf(h)}, "name"); ok {
+			if i, ok := d.key(block{keys: d.keysOf(h)}, "name"); ok {
 				return d.value(i)
 			}
 			return ""
@@ -188,7 +231,7 @@ func (d *tomlDoc) groupOf(tk task) string {
 }
 
 // taskText returns the lines of tk, ending in a line ending.
-func (d *tomlDoc) taskText(tk task) string {
+func (d *doc) taskText(tk block) string {
 	last := tk.header
 	if len(tk.keys) > 0 {
 		last = tk.keys[len(tk.keys)-1]
@@ -199,7 +242,7 @@ func (d *tomlDoc) taskText(tk task) string {
 
 // setKey returns the text with key of tk set to literal: its value replaced, or a new line before the
 // note (which may span lines and reads best last) or after the task's last line.
-func (d *tomlDoc) setKey(tk task, key, literal string) string {
+func (d *doc) setKey(tk block, key, literal string) string {
 	if i, ok := d.key(tk, key); ok {
 		return d.setValue(i, literal)
 	}
@@ -218,7 +261,7 @@ func (d *tomlDoc) setKey(tk task, key, literal string) string {
 }
 
 // removeKey returns the text without the lines of key of tk.
-func (d *tomlDoc) removeKey(tk task, key string) string {
+func (d *doc) removeKey(tk block, key string) string {
 	i, ok := d.key(tk, key)
 	if !ok {
 		return d.text
@@ -232,7 +275,7 @@ type span struct{ from, to int }
 
 // elements returns the elements of the array value of the key/value pair at index i, and the offset of its
 // closing bracket.
-func (d *tomlDoc) elements(i int) ([]span, int) {
+func (d *doc) elements(i int) ([]span, int) {
 	text, pos := d.text, d.stmts[i].valFrom+1
 	var elems []span
 	for {
@@ -253,7 +296,7 @@ func (d *tomlDoc) elements(i int) ([]span, int) {
 }
 
 // element decodes the element e as a string; "" when it is not one.
-func (d *tomlDoc) element(e span) string {
+func (d *doc) element(e span) string {
 	var m map[string]any
 	if _, err := toml.Decode("v = "+d.text[e.from:e.to], &m); err != nil {
 		return ""
@@ -264,7 +307,7 @@ func (d *tomlDoc) element(e span) string {
 
 // addElement returns the text with id added to the end of the array key of tk, or with a new key holding it.
 // An array that spans lines gets a line of its own for id, indented like the element before it.
-func (d *tomlDoc) addElement(tk task, key, id string) string {
+func (d *doc) addElement(tk block, key, id string) string {
 	i, ok := d.key(tk, key)
 	if !ok || d.text[d.stmts[i].valFrom] != '[' {
 		return d.setKey(tk, key, quoteList([]string{id}))
@@ -289,7 +332,7 @@ func (d *tomlDoc) addElement(tk task, key, id string) string {
 
 // removeElement returns the text with id taken out of the array key of tk; the key goes when it was the
 // only element. An element on a line of its own goes with its line, comment included.
-func (d *tomlDoc) removeElement(tk task, key, id string) (string, error) {
+func (d *doc) removeElement(tk block, key, id string) (string, error) {
 	i, ok := d.key(tk, key)
 	if !ok || d.text[d.stmts[i].valFrom] != '[' {
 		return "", fmt.Errorf("%s holds no list", key)

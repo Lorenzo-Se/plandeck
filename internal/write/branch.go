@@ -5,10 +5,9 @@ import "strings"
 // maxSlug is the longest slug Branch makes from a title; it is cut at a word boundary.
 const maxSlug = 40
 
-// Branch returns the branch name that links a worktree to the task: its id, without the "#" of an issue,
-// then "-" and a slug of its title, such as "42-offline-mode-for-the-tablet".
+// Branch returns the branch name that links a worktree to a task: id, the task's id as its source writes it
+// in branch names, then "-" and a slug of its title, such as "42-offline-mode-for-the-tablet".
 func Branch(id, title string) string {
-	id = strings.TrimPrefix(id, "#")
 	id = strings.Map(func(r rune) rune {
 		if isASCIIAlnum(r) || r == '.' || r == '_' || r == '-' {
 			return r

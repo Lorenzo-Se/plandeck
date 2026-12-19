@@ -12,9 +12,9 @@ import (
 // Every write first resolves the node ids it needs in one query, then runs its mutations. Mutations name
 // every node by id; they never send owner and name.
 
-// node is what a write knows of the repository: node ids of issues (with the id of their parent) and of
+// ghResolved is what a write knows of the repository: node ids of issues (with the id of their parent) and of
 // labels.
-type node struct {
+type ghResolved struct {
 	repo   string
 	issues map[int]ghNode
 	labels map[string]string // label name -> id; "" when the repository lacks the label
@@ -28,7 +28,7 @@ type ghNode struct {
 }
 
 // resolve reads the node ids of the repository, of the issues numbers and of the labels.
-func (g *GitHub) resolve(numbers []int, labels []string) (node, error) {
+func (g *GitHub) resolve(numbers []int, labels []string) (ghResolved, error) {
 	var vars, fields strings.Builder
 	var values []string
 	for k, l := range labels {
@@ -46,30 +46,30 @@ func (g *GitHub) resolve(numbers []int, labels []string) (node, error) {
 		Data struct {
 			Repository map[string]json.RawMessage `json:"repository"`
 		} `json:"data"`
-		Errors []gqlError `json:"errors"`
+		Errors []ghError `json:"errors"`
 	}
 	if err := g.query(query, &resp, values...); err != nil {
-		return node{}, err
+		return ghResolved{}, err
 	}
-	var others []gqlError
+	var others []ghError
 	for _, e := range resp.Errors {
 		if e.Type == "NOT_FOUND" && len(e.Path) == 2 && strings.HasPrefix(e.Path[1], "i") {
-			return node{}, fmt.Errorf("no issue #%s in %s", strings.TrimPrefix(e.Path[1], "i"), g.repo())
+			return ghResolved{}, fmt.Errorf("no issue #%s in %s", strings.TrimPrefix(e.Path[1], "i"), g.repo())
 		}
 		others = append(others, e)
 	}
 	repo := resp.Data.Repository
 	if len(others) > 0 || repo == nil {
-		return node{}, g.failed(others)
+		return ghResolved{}, g.failed(others)
 	}
-	nd := node{issues: map[int]ghNode{}, labels: map[string]string{}}
+	nd := ghResolved{issues: map[int]ghNode{}, labels: map[string]string{}}
 	if err := json.Unmarshal(repo["id"], &nd.repo); err != nil {
-		return node{}, fmt.Errorf("gh api graphql: unexpected answer: %w", err)
+		return ghResolved{}, fmt.Errorf("gh api graphql: unexpected answer: %w", err)
 	}
 	for _, n := range numbers {
 		var i *ghNode
 		if err := json.Unmarshal(repo[fmt.Sprintf("i%d", n)], &i); err != nil || i == nil {
-			return node{}, fmt.Errorf("no issue #%d in %s", n, g.repo())
+			return ghResolved{}, fmt.Errorf("no issue #%d in %s", n, g.repo())
 		}
 		nd.issues[n] = *i
 	}
@@ -87,7 +87,7 @@ func (g *GitHub) resolve(numbers []int, labels []string) (node, error) {
 }
 
 // labelIDs returns the ids of labels, creating those the repository lacks.
-func (g *GitHub) labelIDs(nd node, names []string) ([]string, error) {
+func (g *GitHub) labelIDs(nd ghResolved, names []string) ([]string, error) {
 	return labelIDs(nd.labels, names, func(l string) (string, error) {
 		var resp struct {
 			Data struct {
@@ -316,7 +316,7 @@ func (g *GitHub) Children(numbers []int) (map[int]Children, error) {
 					} `json:"subIssues"`
 				} `json:"repository"`
 			} `json:"data"`
-			Errors []gqlError `json:"errors"`
+			Errors []ghError `json:"errors"`
 		}
 		if err := g.query(q.String(), &resp); err != nil {
 			return nil, err
@@ -359,7 +359,7 @@ func (g *GitHub) onIssue(n int, mutation string, vars ...string) error {
 func (g *GitHub) mutate(mutation string, resp any, vars ...string) error {
 	var answer struct {
 		Data   json.RawMessage `json:"data"`
-		Errors []gqlError      `json:"errors"`
+		Errors []ghError       `json:"errors"`
 	}
 	if err := g.graphql(mutation, &answer, vars...); err != nil {
 		return err

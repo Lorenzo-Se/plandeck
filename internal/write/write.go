@@ -75,7 +75,7 @@ type Result struct {
 	ID       string `json:"id"`
 	Title    string `json:"title"`
 	Status   string `json:"status"`             // the task's status afterwards, or "dropped"
-	Branch   string `json:"branch,omitempty"`   // start: the branch name that links a worktree to the task
+	Branch   string `json:"branch,omitempty"`   // start: the branch name that links a worktree to the task (Branch)
 	NewGroup string `json:"newGroup,omitempty"` // add and edit: the Group the write created
 }
 
@@ -161,7 +161,7 @@ func concerns(problem, id string) bool {
 
 // apply returns r with c applied, leaving r unchanged.
 func apply(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
-	r = clone(r)
+	r = r.Clone()
 	if c.Op == Add {
 		return add(r, c)
 	}
@@ -180,7 +180,6 @@ func apply(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
 			return r, res, Refuse("%s is done (reopen it first)", t.ID)
 		}
 		t.Status = roadmap.Running
-		res.Branch = Branch(t.ID, t.Title)
 	case Stop:
 		if t.Status != roadmap.Running {
 			return r, res, Refuse("%s is not running", t.ID)
@@ -208,32 +207,4 @@ func apply(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
 	}
 	res.Status = string(t.Status)
 	return r, res, nil
-}
-
-// clone copies r deeply, keeping nil slices nil.
-func clone(r roadmap.Roadmap) roadmap.Roadmap {
-	if r.Groups == nil {
-		return r
-	}
-	groups := make([]roadmap.Group, len(r.Groups))
-	for gi, g := range r.Groups {
-		if g.Tasks != nil {
-			tasks := make([]roadmap.Task, len(g.Tasks))
-			for ti, t := range g.Tasks {
-				t.Needs = cloneIDs(t.Needs)
-				t.After = cloneIDs(t.After)
-				tasks[ti] = t
-			}
-			g.Tasks = tasks
-		}
-		groups[gi] = g
-	}
-	return roadmap.Roadmap{Groups: groups}
-}
-
-func cloneIDs(ids []string) []string {
-	if ids == nil {
-		return nil
-	}
-	return append([]string{}, ids...)
 }

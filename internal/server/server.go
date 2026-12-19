@@ -60,11 +60,6 @@ type sub struct {
 // listEvery: the worktrees are listed again on every listEvery-th poll.
 const listEvery = 4
 
-// New serves the TOML source at path; display names the file in problems.
-func New(path, display string) *Server {
-	return Open(source.NewTOML(path, display))
-}
-
 // Open serves the roadmap of src.
 func Open(src source.Source) *Server {
 	s := &Server{src: src, live: src.Watch(), subs: map[chan []byte]*sub{}, wake: make(chan struct{}, 1)}
@@ -287,20 +282,29 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServerFS(dist))
 	mux.HandleFunc("/api/events", s.events)
-	mux.HandleFunc("POST /api/reload", s.reload)
-	mux.HandleFunc("POST /api/refresh", s.focus)
+	// A write command asks for a reload (ADR-0005) and names the project it wrote.
+	mux.HandleFunc("POST /api/reload", s.refreshFor(func(r *http.Request) bool {
+		return r.Header.Get(projectHeader) == url.QueryEscape(s.src.Key())
+	}, http.StatusConflict, "plandeck serves another project here"))
+	// The view asks for a refresh when its tab gains focus.
+	mux.HandleFunc("POST /api/refresh", s.refreshFor(func(r *http.Request) bool {
+		return r.Header.Get(viewHeader) == "focus"
+	}, http.StatusForbidden, "plandeck refreshes for its own view only"))
 	return localOnly(mux)
 }
 
-// focus answers the view when its tab gains focus: the roadmap is read again at once. The view sends the
-// custom header viewHeader, which pages of other sites cannot send without asking first.
-func (s *Server) focus(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get(viewHeader) != "focus" {
-		http.Error(w, "plandeck refreshes for its own view only", http.StatusForbidden)
-		return
+// refreshFor returns a handler that reads the roadmap again at once for a request meant answers true for, and
+// otherwise answers status and why. Both requests carry a custom header, which pages of other sites cannot
+// send without asking first.
+func (s *Server) refreshFor(meant func(r *http.Request) bool, status int, why string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !meant(r) {
+			http.Error(w, why, status)
+			return
+		}
+		s.refresh()
+		w.WriteHeader(http.StatusNoContent)
 	}
-	s.refresh()
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // viewHeader marks the view's refresh request when its tab gains focus.
@@ -310,17 +314,6 @@ const viewHeader = "Plandeck-Refresh"
 // key may be a path with any characters. Being a custom header, it also keeps pages of other sites from
 // sending the request: the browser would have to ask first, and serve does not answer.
 const projectHeader = "Plandeck-Project"
-
-// reload answers a reload request of a write command (ADR-0005): when it names this project, the roadmap is
-// read again at once.
-func (s *Server) reload(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get(projectHeader) != url.QueryEscape(s.src.Key()) {
-		http.Error(w, "plandeck serves another project here", http.StatusConflict)
-		return
-	}
-	s.refresh()
-	w.WriteHeader(http.StatusNoContent)
-}
 
 // localOnly answers only requests addressed to this machine by name or address, so a page on another site whose
 // name resolves to 127.0.0.1 (DNS rebinding) cannot read the roadmap or the changed files of the worktrees.

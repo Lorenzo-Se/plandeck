@@ -18,6 +18,7 @@ type fakeSource struct {
 }
 
 func (f fakeSource) Kind() source.Kind                 { return "fake" }
+func (f fakeSource) BranchID(id string) string         { return id }
 func (f fakeSource) Key() string                       { return "fake" }
 func (f fakeSource) Dir() string                       { return f.dir }
 func (f fakeSource) Load() (roadmap.Roadmap, []string) { return f.r, roadmap.Check(f.r) }

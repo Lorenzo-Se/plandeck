@@ -29,21 +29,21 @@ func (l *ids) Set(v string) error {
 	return nil
 }
 
-// text is a string flag that remembers whether it was given.
-type text struct {
+// optional is a string flag that remembers whether it was given.
+type optional struct {
 	value string
 	set   bool
 }
 
-func (t *text) String() string { return t.value }
+func (t *optional) String() string { return t.value }
 
-func (t *text) Set(v string) error {
+func (t *optional) Set(v string) error {
 	t.value, t.set = v, true
 	return nil
 }
 
 // ptr returns the flag's value, nil when it was not given.
-func (t *text) ptr() *string {
+func (t *optional) ptr() *string {
 	if !t.set {
 		return nil
 	}
@@ -52,7 +52,7 @@ func (t *text) ptr() *string {
 
 // taskFlags are the flags add and edit share.
 type taskFlags struct {
-	group, partOf, bodyFile text
+	group, partOf, bodyFile optional
 	needs, after            ids
 	asJSON                  *bool
 }
@@ -113,7 +113,7 @@ func runTask(cmd string, args []string, p source.Project, stdout, stderr io.Writ
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	f := newTaskFlags(fs)
-	var id, title text
+	var id, title optional
 	var removeNeeds, removeAfter ids
 	usage := `usage: plandeck add "<title>" [--id <id>] [flags]`
 	if cmd == "add" {

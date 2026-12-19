@@ -229,13 +229,13 @@ func (g *GitLab) query(query string, vars ...string) (*glResponse, error) {
 	return &resp, nil
 }
 
-// graphQLError is a query the GitLab instance answered with errors, as an older instance does for a field
+// glError is a query the GitLab instance answered with errors, as an older instance does for a field
 // it does not know.
-type graphQLError struct {
+type glError struct {
 	message string
 }
 
-func (e *graphQLError) Error() string { return "glab api graphql failed: " + e.message }
+func (e *glError) Error() string { return "glab api graphql failed: " + e.message }
 
 // call runs one GraphQL query against the project and decodes the project of its answer into project. The
 // query must ask for currentUser and for project(fullPath:$path).
@@ -262,7 +262,7 @@ func (g *GitLab) call(query string, project any, vars ...string) error {
 }
 
 // graphql runs glab api graphql on the host with the fields args and decodes the data of its answer into
-// data. An answer that names errors is a *graphQLError.
+// data. An answer that names errors is a *glError.
 func (g *GitLab) graphql(data any, args ...string) error {
 	out, err := g.run("glab", append([]string{"api", "graphql", "--hostname", g.host}, args...)...)
 	if errors.Is(err, exec.ErrNotFound) {
@@ -286,7 +286,7 @@ func (g *GitLab) graphql(data any, args ...string) error {
 		return fmt.Errorf("glab api graphql: unexpected answer: %w", jerr)
 	}
 	if len(resp.Errors) > 0 {
-		return &graphQLError{resp.Errors[0].Message}
+		return &glError{resp.Errors[0].Message}
 	}
 	if len(resp.Data) == 0 || string(resp.Data) == "null" {
 		resp.Data = []byte("{}")

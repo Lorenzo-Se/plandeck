@@ -90,8 +90,8 @@ func (g ghIssue) issue(repo string) Issue {
 // repo is the repository as "owner/name".
 func (g *GitHub) repo() string { return g.owner + "/" + g.name }
 
-// gqlError is one entry of a GraphQL response's errors.
-type gqlError struct {
+// ghError is one entry of a GraphQL response's errors.
+type ghError struct {
 	Type    string   `json:"type"`
 	Path    []string `json:"path"`
 	Message string   `json:"message"`
@@ -137,7 +137,7 @@ func (g *GitHub) list(query string, vars ...string) ([]Issue, error) {
 					} `json:"issues"`
 				} `json:"repository"`
 			} `json:"data"`
-			Errors []gqlError `json:"errors"`
+			Errors []ghError `json:"errors"`
 		}
 		if err := g.query(query, &resp, args...); err != nil {
 			return nil, err
@@ -172,7 +172,7 @@ func (g *GitHub) Lookup(numbers []int) ([]Issue, error) {
 			Data struct {
 				Repository map[string]*ghIssue `json:"repository"`
 			} `json:"data"`
-			Errors []gqlError `json:"errors"`
+			Errors []ghError `json:"errors"`
 		}
 		if err := g.query(q.String(), &resp); err != nil {
 			return nil, err
@@ -221,8 +221,8 @@ func (g *GitHub) graphql(query string, resp any, vars ...string) error {
 
 // withoutMissing returns errs without the NOT_FOUND errors of an alias: a number that is no issue answers
 // null and such an error for its alias.
-func withoutMissing(errs []gqlError) []gqlError {
-	var others []gqlError
+func withoutMissing(errs []ghError) []ghError {
+	var others []ghError
 	for _, e := range errs {
 		if e.Type != "NOT_FOUND" || len(e.Path) != 2 {
 			others = append(others, e)
@@ -232,7 +232,7 @@ func withoutMissing(errs []gqlError) []gqlError {
 }
 
 // failed turns the errors of a response that holds no usable data into one error.
-func (g *GitHub) failed(errs []gqlError) error {
+func (g *GitHub) failed(errs []ghError) error {
 	if len(errs) == 0 {
 		return errors.New("gh api graphql: answer holds no repository")
 	}

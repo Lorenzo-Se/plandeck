@@ -12,7 +12,7 @@ func add(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
 		return r, Result{}, Refuse("%s already exists", c.ID)
 	}
 	t := roadmap.Task{ID: c.ID, Status: roadmap.Open, Parent: value(c.Parent), Note: value(c.Body),
-		Title: value(c.Title), Needs: cloneIDs(c.Needs), After: cloneIDs(c.After)}
+		Title: value(c.Title), Needs: slices.Clone(c.Needs), After: slices.Clone(c.After)}
 	group := roadmap.Ungrouped
 	if c.Group != nil {
 		group = *c.Group

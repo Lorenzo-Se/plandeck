@@ -23,6 +23,8 @@ func NewTOML(path, display string) *TOML {
 
 func (s *TOML) Kind() Kind { return KindTOML }
 
+func (s *TOML) BranchID(id string) string { return id }
+
 func (s *TOML) Key() string { return s.path }
 
 func (s *TOML) Dir() string { return filepath.Dir(s.path) }

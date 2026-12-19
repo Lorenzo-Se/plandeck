@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
+	"github.com/Lorenzo-Se/plandeck/internal/tomledit"
 	"github.com/Lorenzo-Se/plandeck/internal/write"
 )
 
@@ -65,31 +66,23 @@ func (tx *tomlTx) commit(c write.Change, after roadmap.Roadmap) error {
 
 // edit returns the file's text with c applied to the lines of its task.
 func (tx *tomlTx) edit(c write.Change, after roadmap.Roadmap) (string, error) {
+	text := string(tx.data)
 	switch c.Op {
 	case write.Add:
 		t, group := taskIn(after, c.ID)
-		return addTask(string(tx.data), t, group)
+		return tomledit.AddTask(text, t, group)
 	case write.Edit:
-		t, group := taskIn(after, c.ID)
-		return editTask(string(tx.data), c, t, group)
-	}
-	d, err := parseDoc(string(tx.data))
-	if err != nil {
-		return "", err
-	}
-	t, ok := d.task(c.ID)
-	if !ok {
-		return "", fmt.Errorf("task not found")
-	}
-	switch c.Op {
-	case write.Start, write.Stop, write.Done, write.Reopen:
-		i, ok := d.key(t, "status")
-		if !ok {
-			return "", fmt.Errorf("status missing")
+		e := tomledit.Edit{Title: c.Title, Parent: c.Parent, Note: c.Body, Needs: c.Needs, After: c.After,
+			RemoveNeeds: c.RemoveNeeds, RemoveAfter: c.RemoveAfter}
+		if c.Group != nil {
+			_, group := taskIn(after, c.ID)
+			e.Group = &group
 		}
-		return d.setValue(i, quote(string(statusOf(after, c.ID)))), nil
+		return tomledit.EditTask(text, c.ID, e)
+	case write.Start, write.Stop, write.Done, write.Reopen:
+		return tomledit.SetStatus(text, c.ID, string(statusOf(after, c.ID)))
 	case write.Drop:
-		return d.removeTask(t), nil
+		return tomledit.RemoveTask(text, c.ID)
 	}
 	return "", fmt.Errorf("unknown change %q", c.Op)
 }
@@ -118,19 +111,23 @@ func sameRoadmap(a, b roadmap.Roadmap) bool {
 }
 
 func normal(r roadmap.Roadmap) roadmap.Roadmap {
-	groups := []roadmap.Group{}
-	for _, g := range r.Groups {
-		tasks := []roadmap.Task{}
-		for _, t := range g.Tasks {
+	r = r.Clone()
+	if r.Groups == nil {
+		r.Groups = []roadmap.Group{}
+	}
+	for gi := range r.Groups {
+		g := &r.Groups[gi]
+		if g.Tasks == nil {
+			g.Tasks = []roadmap.Task{}
+		}
+		for ti := range g.Tasks {
+			t := &g.Tasks[ti]
 			t.Needs = append([]string{}, t.Needs...)
 			t.After = append([]string{}, t.After...)
 			t.Note = strings.ReplaceAll(t.Note, "\r\n", "\n")
-			tasks = append(tasks, t)
 		}
-		g.Tasks = tasks
-		groups = append(groups, g)
 	}
-	return roadmap.Roadmap{Groups: groups}
+	return r
 }
 
 // replaceFile writes data to a new file next to path and renames it over path, so a reader never sees a

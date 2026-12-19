@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
+	"github.com/Lorenzo-Se/plandeck/internal/source"
 	"github.com/Lorenzo-Se/plandeck/internal/worktree"
 )
 
@@ -58,7 +59,7 @@ func start(t *testing.T, content string) (path string, next func() roadmap.Model
 // serve serves the roadmap at path, opens /api/events with query and returns a function that waits for the next event.
 func serve(t *testing.T, path, query string) func() roadmap.Model {
 	t.Helper()
-	return stream(t, New(path, "docs/roadmap.toml"), query)
+	return stream(t, Open(source.NewTOML(path, "docs/roadmap.toml")), query)
 }
 
 // stream serves s, opens /api/events with query and returns a function that waits for the next event.
@@ -240,7 +241,7 @@ func TestEventsInvalidAtStart(t *testing.T) {
 }
 
 func TestServesIndex(t *testing.T) {
-	ts := httptest.NewServer(New("unused", "docs/roadmap.toml").Handler())
+	ts := httptest.NewServer(Open(source.NewTOML("unused", "docs/roadmap.toml")).Handler())
 	defer ts.Close()
 	resp, err := http.Get(ts.URL + "/")
 	if err != nil {
@@ -514,7 +515,7 @@ func TestEventsFilesCapped(t *testing.T) {
 // A page on another site whose name resolves to 127.0.0.1 (DNS rebinding) must not read the model.
 func TestRejectsForeignHost(t *testing.T) {
 	path, _ := start(t, small)
-	ts := httptest.NewServer(New(path, "docs/roadmap.toml").Handler())
+	ts := httptest.NewServer(Open(source.NewTOML(path, "docs/roadmap.toml")).Handler())
 	t.Cleanup(ts.Close)
 	for host, want := range map[string]int{"evil.example": http.StatusForbidden, "evil.example:80": http.StatusForbidden, "localhost:1": http.StatusOK, "[::1]:1": http.StatusOK} {
 		req, err := http.NewRequest("GET", ts.URL+"/", nil)
@@ -539,7 +540,7 @@ func TestChangesOnlyOnRegularList(t *testing.T) {
 	path, add, _ := gitRepo(t)
 	wt := add("feature")
 	write(t, wt, small)
-	s := New(path, "docs/roadmap.toml")
+	s := Open(source.NewTOML(path, "docs/roadmap.toml"))
 	if err := os.Remove(wt); err != nil {
 		t.Fatal(err)
 	}

@@ -140,6 +140,9 @@ func change(src source.Source, c write.Change, stderr io.Writer) (res write.Resu
 		fmt.Fprintln(stderr, err)
 		return write.Result{}, false
 	}
+	if c.Op == write.Start {
+		res.Branch = write.Branch(src.BranchID(res.ID), res.Title)
+	}
 	server.Reload(src.Key())
 	return res, true
 }

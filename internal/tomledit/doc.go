@@ -1,4 +1,6 @@
-package source
+// Package tomledit edits the TOML roadmap file line by line (ADR-0004): it changes only the lines of the
+// task a write changes, so comments, order and formatting of a hand-kept roadmap survive.
+package tomledit
 
 import (
 	"fmt"
@@ -7,10 +9,10 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// tomlDoc is the text of a TOML file for targeted edits: it finds the statements of a task and changes
+// doc is the text of a TOML file for targeted edits: it finds the statements of a task and changes
 // only their bytes, so comments, order and formatting of the rest of the file stay as they are. The toml
 // decoder cannot do this, as it keeps no positions and re-encoding loses comments.
-type tomlDoc struct {
+type doc struct {
 	text  string
 	stmts []stmt
 }
@@ -23,14 +25,14 @@ type stmt struct {
 	valFrom, valTo int    // byte range of the value of a key/value pair
 }
 
-// task is a [[group.task]] block: its header and its key/value pairs.
-type task struct {
+// block is a [[group.task]] block: its header and its key/value pairs.
+type block struct {
 	header int // index of the header in stmts
 	keys   []int
 }
 
-func parseDoc(text string) (*tomlDoc, error) {
-	d := &tomlDoc{text: text}
+func parseDoc(text string) (*doc, error) {
+	d := &doc{text: text}
 	for pos := 0; pos < len(text); {
 		start := skipBlank(text, pos)
 		if start == len(text) {
@@ -79,22 +81,22 @@ func parseDoc(text string) (*tomlDoc, error) {
 	return d, nil
 }
 
-// task returns the [[group.task]] block whose id is id.
-func (d *tomlDoc) task(id string) (task, bool) {
+// find returns the [[group.task]] block whose id is id.
+func (d *doc) find(id string) (block, bool) {
 	for h, s := range d.stmts {
 		if s.header != "[[group.task]]" {
 			continue
 		}
-		t := task{header: h, keys: d.keysOf(h)}
+		t := block{header: h, keys: d.keysOf(h)}
 		if i, ok := d.key(t, "id"); ok && d.value(i) == id {
 			return t, true
 		}
 	}
-	return task{}, false
+	return block{}, false
 }
 
 // keysOf returns the key/value pairs that follow the header at index h, up to the next header.
-func (d *tomlDoc) keysOf(h int) []int {
+func (d *doc) keysOf(h int) []int {
 	var keys []int
 	for i := h + 1; i < len(d.stmts) && d.stmts[i].header == ""; i++ {
 		keys = append(keys, i)
@@ -103,7 +105,7 @@ func (d *tomlDoc) keysOf(h int) []int {
 }
 
 // value decodes the value of the key/value pair at index i as a string; "" when it is not a string.
-func (d *tomlDoc) value(i int) string {
+func (d *doc) value(i int) string {
 	s := d.stmts[i]
 	var m map[string]any
 	if _, err := toml.Decode("v = "+d.text[s.valFrom:s.valTo], &m); err != nil {
@@ -114,7 +116,7 @@ func (d *tomlDoc) value(i int) string {
 }
 
 // key returns the index of the key/value pair key in t.
-func (d *tomlDoc) key(t task, key string) (int, bool) {
+func (d *doc) key(t block, key string) (int, bool) {
 	for _, i := range t.keys {
 		if d.stmts[i].key == key {
 			return i, true
@@ -124,14 +126,14 @@ func (d *tomlDoc) key(t task, key string) (int, bool) {
 }
 
 // setValue returns the text with the value of the key/value pair at index i replaced by literal.
-func (d *tomlDoc) setValue(i int, literal string) string {
+func (d *doc) setValue(i int, literal string) string {
 	s := d.stmts[i]
 	return d.text[:s.valFrom] + literal + d.text[s.valTo:]
 }
 
 // removeTask returns the text without the lines of t and the blank lines after them. At the end of the
 // file it takes the blank lines before them instead, so the file does not end in a blank line.
-func (d *tomlDoc) removeTask(t task) string {
+func (d *doc) removeTask(t block) string {
 	last := t.header
 	if len(t.keys) > 0 {
 		last = t.keys[len(t.keys)-1]

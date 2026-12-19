@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -26,6 +27,26 @@ const Ungrouped = "Ungrouped"
 
 type Roadmap struct {
 	Groups []Group `toml:"group"`
+}
+
+// Clone copies r deeply, keeping nil lists nil.
+func (r Roadmap) Clone() Roadmap {
+	if r.Groups == nil {
+		return r
+	}
+	groups := make([]Group, len(r.Groups))
+	for gi, g := range r.Groups {
+		if g.Tasks != nil {
+			tasks := make([]Task, len(g.Tasks))
+			for ti, t := range g.Tasks {
+				t.Needs, t.After = slices.Clone(t.Needs), slices.Clone(t.After)
+				tasks[ti] = t
+			}
+			g.Tasks = tasks
+		}
+		groups[gi] = g
+	}
+	return Roadmap{Groups: groups}
 }
 
 // Find returns where task id is: r.Groups[gi].Tasks[ti].

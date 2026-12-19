@@ -24,6 +24,8 @@ import (
 type Source interface {
 	// Kind is the kind of source: the TOML source numbers no tasks, the issue source numbers new tasks itself.
 	Kind() Kind
+	// BranchID returns task id as branch names write it, before "-<slug>".
+	BranchID(id string) string
 	// Key identifies the project's roadmap on this machine; serve derives its port from it.
 	Key() string
 	// Dir is a folder inside the project; serve lists the git worktrees of the repository that holds it.

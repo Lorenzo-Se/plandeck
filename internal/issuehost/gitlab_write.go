@@ -48,7 +48,7 @@ func (g *GitLab) workItemTypes() (*glTypes, error) {
 	}
 	err := g.call(glTypesQuery, &project)
 	reported := err == nil
-	if _, old := errors.AsType[*graphQLError](err); old {
+	if _, old := errors.AsType[*glError](err); old {
 		err = g.call(glTypeIDsQuery, &project)
 	}
 	if err != nil {
@@ -110,9 +110,9 @@ type glItem struct {
 	OutsideParent string // its parent outside the project, as "group&12"
 }
 
-// glNode is what a write knows of the project: the items it names and the ids of labels ("" for a label
+// glResolved is what a write knows of the project: the items it names and the ids of labels ("" for a label
 // the project and its groups lack).
-type glNode struct {
+type glResolved struct {
 	items  map[int]glItem
 	labels map[string]string
 }
@@ -122,8 +122,8 @@ const glItemFields = `id iid workItemType{name} widgets{type ` +
 	`... on WorkItemWidgetHierarchy{hasChildren children(first:20){nodes{iid}} parent{iid workItemType{name} namespace{fullPath}}}}`
 
 // resolve reads the items numbers and the ids of labels in one query.
-func (g *GitLab) resolve(numbers []int, labels []string) (glNode, error) {
-	nd := glNode{items: map[int]glItem{}, labels: map[string]string{}}
+func (g *GitLab) resolve(numbers []int, labels []string) (glResolved, error) {
+	nd := glResolved{items: map[int]glItem{}, labels: map[string]string{}}
 	if len(numbers) == 0 && len(labels) == 0 {
 		return nd, nil
 	}
@@ -147,7 +147,7 @@ func (g *GitLab) resolve(numbers []int, labels []string) (glNode, error) {
 	query := `query($path:ID!` + vars.String() + `){currentUser{username} project(fullPath:$path){fullPath` + fields.String() + `}}`
 	var project map[string]json.RawMessage
 	if err := g.call(query, &project, values...); err != nil {
-		return glNode{}, err
+		return glResolved{}, err
 	}
 	var fullPath string
 	_ = json.Unmarshal(project["fullPath"], &fullPath)
@@ -156,7 +156,7 @@ func (g *GitLab) resolve(numbers []int, labels []string) (glNode, error) {
 			Nodes []glWriteItem `json:"nodes"`
 		}
 		if err := json.Unmarshal(raw, &items); err != nil {
-			return glNode{}, fmt.Errorf("glab api graphql: unexpected answer: %w", err)
+			return glResolved{}, fmt.Errorf("glab api graphql: unexpected answer: %w", err)
 		}
 		for _, w := range items.Nodes {
 			n, it := w.item(fullPath)
@@ -165,7 +165,7 @@ func (g *GitLab) resolve(numbers []int, labels []string) (glNode, error) {
 	}
 	for _, n := range numbers {
 		if _, ok := nd.items[n]; !ok {
-			return glNode{}, fmt.Errorf("no issue #%d in GitLab project %s/%s", n, g.host, g.path)
+			return glResolved{}, fmt.Errorf("no issue #%d in GitLab project %s/%s", n, g.host, g.path)
 		}
 	}
 	for k, l := range labels {
@@ -254,7 +254,7 @@ func (w glWriteItem) item(project string) (int, glItem) {
 }
 
 // labelIDs returns the ids of labels, creating those the project and its groups lack.
-func (g *GitLab) labelIDs(nd glNode, names []string) ([]string, error) {
+func (g *GitLab) labelIDs(nd glResolved, names []string) ([]string, error) {
 	return labelIDs(nd.labels, names, func(l string) (string, error) {
 		var created struct {
 			Label *struct {
@@ -434,10 +434,10 @@ func (g *GitLab) CheckParent(child, parent int) error {
 }
 
 // checkParent is CheckParent; it also returns what it read, and whether child must become a GitLab task.
-func (g *GitLab) checkParent(child, parent int) (glNode, bool, error) {
+func (g *GitLab) checkParent(child, parent int) (glResolved, bool, error) {
 	types, err := g.workItemTypes()
 	if err != nil {
-		return glNode{}, false, err
+		return glResolved{}, false, err
 	}
 	numbers := []int{parent}
 	if child != 0 {
@@ -445,10 +445,10 @@ func (g *GitLab) checkParent(child, parent int) (glNode, bool, error) {
 	}
 	nd, err := g.resolve(numbers, nil)
 	if err != nil {
-		return glNode{}, false, err
+		return glResolved{}, false, err
 	}
 	if err := types.canParent(parent, nd.items[parent]); err != nil {
-		return glNode{}, false, err
+		return glResolved{}, false, err
 	}
 	if child == 0 || nd.items[child].Type == "Task" {
 		return nd, false, nil
@@ -462,23 +462,23 @@ func (g *GitLab) checkParent(child, parent int) (glNode, bool, error) {
 		for k, c := range it.Children {
 			ids[k] = "#" + strconv.Itoa(c)
 		}
-		return glNode{}, false, inTheWay("it has children %s", strings.Join(ids, ", "))
+		return glResolved{}, false, inTheWay("it has children %s", strings.Join(ids, ", "))
 	}
 	if it.OutsideParent != "" {
-		return glNode{}, false, inTheWay("it is part of %s (outside this project)", it.OutsideParent)
+		return glResolved{}, false, inTheWay("it is part of %s (outside this project)", it.OutsideParent)
 	}
 	lost, unchecked, err := g.conversionLoss(child, it.Type, types.ids["Task"])
-	if _, old := errors.AsType[*graphQLError](err); old {
-		return glNode{}, false, inTheWay("GitLab does not tell which of its data the change would drop")
+	if _, old := errors.AsType[*glError](err); old {
+		return glResolved{}, false, inTheWay("GitLab does not tell which of its data the change would drop")
 	}
 	if err != nil {
-		return glNode{}, false, err
+		return glResolved{}, false, err
 	}
 	if len(lost) > 0 {
-		return glNode{}, false, inTheWay("it would lose its %s", and(lost))
+		return glResolved{}, false, inTheWay("it would lose its %s", and(lost))
 	}
 	if len(unchecked) > 0 {
-		return glNode{}, false, inTheWay("plandeck cannot tell whether it would lose its %s", and(unchecked))
+		return glResolved{}, false, inTheWay("plandeck cannot tell whether it would lose its %s", and(unchecked))
 	}
 	return nd, true, nil
 }
