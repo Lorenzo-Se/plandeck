@@ -31,7 +31,7 @@ func NewGitLab(host, path string, run Runner) *GitLab {
 	return &GitLab{host: host, path: path, run: run}
 }
 
-const workItemFields = `iid title webUrl state closedAt widgets{type ` +
+const workItemFields = `iid title webUrl state closedAt duplicatedToWorkItemUrl widgets{type ` +
 	`... on WorkItemWidgetDescription{description} ` +
 	`... on WorkItemWidgetLabels{labels(first:100){nodes{title}}} ` +
 	`... on WorkItemWidgetHierarchy{parent{iid workItemType{name} namespace{fullPath}}}}`
@@ -52,6 +52,8 @@ type glWorkItem struct {
 	WebURL   string     `json:"webUrl"`
 	State    string     `json:"state"`
 	ClosedAt *time.Time `json:"closedAt"`
+	// DuplicatedTo is the URL of the work item this one was closed as a duplicate of (GitLab 17.8 and later).
+	DuplicatedTo *string `json:"duplicatedToWorkItemUrl"`
 	// Widgets holds every widget type; those the query selects no fields of are only {"type": ...}.
 	Widgets []struct {
 		Type        string `json:"type"`
@@ -106,7 +108,11 @@ func (w glWorkItem) issue(project string) (Issue, error) {
 	}
 	if w.State == "CLOSED" {
 		i.State = Closed
-		if slices.ContainsFunc(i.Labels, func(l string) bool { return isWontfix(l) }) {
+		// GitLab has no close reason but its duplicate mark; plandeck marks a Dropped issue with wontfix.
+		switch {
+		case w.DuplicatedTo != nil && *w.DuplicatedTo != "":
+			i.State, i.Reason = Dropped, DuplicateReason
+		case slices.ContainsFunc(i.Labels, func(l string) bool { return isWontfix(l) }):
 			i.State, i.Reason = Dropped, labels.Wontfix
 		}
 		if w.ClosedAt != nil {

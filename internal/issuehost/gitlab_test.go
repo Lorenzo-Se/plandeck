@@ -102,6 +102,24 @@ func TestGitLabLookupTasksParentsAndWontfix(t *testing.T) {
 	}
 }
 
+// An issue GitLab closed as a duplicate ("Mark as duplicate", /duplicate) is Dropped, as on GitHub: of an issue
+// of the same project or of another one.
+func TestGitLabLookupDuplicateIsDropped(t *testing.T) {
+	gl, _ := gitlab(t, "gitlab-org/cli", reply{file: "duplicate.json"})
+	issues, err := gl.Lookup([]int{8580, 8790, 8791})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{8580, 8791} {
+		if i := byNumber(issues, n); i.State != Dropped || i.Reason != "a duplicate" {
+			t.Fatalf("#%d = %+v", n, i)
+		}
+	}
+	if done := byNumber(issues, 8790); done.State != Closed || done.Reason != "" {
+		t.Fatalf("#8790 = %+v", done)
+	}
+}
+
 func TestGitLabEpicParentIsOutside(t *testing.T) {
 	gl, _ := gitlab(t, "gitlab-org/cli", reply{file: "open-page1.json"}, reply{file: "open-page2.json"}, reply{file: "closed.json"})
 	issues, err := gl.Issues(longAgo)
