@@ -175,3 +175,20 @@ func TestInitIssuesRefuses(t *testing.T) {
 		t.Fatalf("failing host: got %q %q %d", out, errOut, code)
 	}
 }
+
+// The AGENTS.md paragraph of the TOML source teaches the write commands, as the issue source's does (review M5).
+func TestInitTOMLParagraphTeachesTheWriteCommands(t *testing.T) {
+	out, _, code := runIn(t.TempDir(), "init", "--toml")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	for _, want := range []string{"`plandeck add`", "`edit`", "`start`", "`done`", "`drop`", "never by editing `docs/roadmap.toml` by hand",
+		"(`start` once the proposed approach is approved, `done` once the result is approved)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("paragraph lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "after every change") {
+		t.Errorf("paragraph still asks for check after every change:\n%s", out)
+	}
+}

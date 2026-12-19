@@ -31,15 +31,20 @@ status = "open"
 needs = ["1.1"]
 `
 
+// agentsParagraph is the AGENTS.md paragraph for a project whose roadmap lives in docs/roadmap.toml. It
+// teaches the same commands and rules as issuesAgentsParagraph and the skill plandeck; keep the three in step.
 const agentsParagraph = "## Roadmap\n\n" +
-	"The state and order of the work are in `docs/roadmap.toml`. `plandeck next` lists what can start now. " +
+	"The state and order of the work are in `docs/roadmap.toml`. `plandeck next` lists what can start now, " +
+	"`plandeck show <id>` shows one task. " +
+	"Change the roadmap only through plandeck (`plandeck add`, `edit`, `start`, `stop`, `done`, `drop`, `reopen`), " +
+	"never by editing `docs/roadmap.toml` by hand: plandeck checks every change and refuses one that would leave a problem. " +
 	"Format and rules are in the skill `plandeck`: the AI changes a status only after approval " +
-	"(`running` once the proposed approach is approved, `done` once the result is approved), " +
+	"(`start` once the proposed approach is approved, `done` once the result is approved), " +
 	"and adds tasks or dependencies only after asking. " +
-	"Run `plandeck check` after every change and fix problems right away.\n"
+	"Run `plandeck check` when the file was changed outside plandeck and fix problems right away.\n"
 
 // issuesAgentsParagraph is the AGENTS.md paragraph for a project whose roadmap lives in its issues. The skill
-// plandeck (skills/plandeck/SKILL.md) teaches the same commands and rules; keep the two in step.
+// plandeck (skills/plandeck/SKILL.md) and agentsParagraph teach the same commands and rules; keep the three in step.
 const issuesAgentsParagraph = "## Roadmap\n\n" +
 	"The state and order of the work are in the issues of this repository; plandeck reads them as the roadmap. " +
 	"`plandeck next` lists what can start now, `plandeck show <id>` shows one task. " +
