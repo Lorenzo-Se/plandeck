@@ -123,6 +123,40 @@ func TestDoneClosesATaskWithAComment(t *testing.T) {
 		"done", "H.1", "--comment", "posts work on both gardens")
 }
 
+// A comment of several lines is a multi-line string before the note. reopen keeps it; the next done with a
+// comment replaces it, and one without leaves it as it is.
+func TestDoneCommentOfSeveralLinesIsReplacedByTheNextDone(t *testing.T) {
+	dir := project(t, handKept)
+	run := func(args ...string) {
+		t.Helper()
+		if out, errOut, code := runIn(dir, args...); code != 0 {
+			t.Fatalf("%v: got %q %q %d", args, out, errOut, code)
+		}
+	}
+	file := func(status, comment string) string {
+		return replaced(t, "status = 'open'   # literal string on purpose\nneeds = [\n  \"A.1\",  # login first\n]\n",
+			"status = \""+status+"\"   # literal string on purpose\nneeds = [\n  \"A.1\",  # login first\n]\n"+comment)
+	}
+	run("done", "A.2", "--comment", "roles work\nadmins see \"all\"")
+	twoLines := "comment = \"\"\"\nroles work\nadmins see \"all\\\"\"\"\"\n"
+	if got, want := roadmapOf(t, dir), file("done", twoLines); got != want {
+		t.Fatalf("done:\n%s", got)
+	}
+	run("reopen", "A.2")
+	if got, want := roadmapOf(t, dir), file("open", twoLines); got != want {
+		t.Fatalf("reopen:\n%s", got)
+	}
+	run("done", "A.2", "--comment", "done again")
+	if got, want := roadmapOf(t, dir), file("done", "comment = \"done again\"\n"); got != want {
+		t.Fatalf("second done:\n%s", got)
+	}
+	run("reopen", "A.2")
+	run("done", "A.2")
+	if got, want := roadmapOf(t, dir), file("done", "comment = \"done again\"\n"); got != want {
+		t.Fatalf("done without a comment:\n%s", got)
+	}
+}
+
 // Without a comment, done changes only the status.
 func TestDoneWithoutACommentSetsOnlyTheStatus(t *testing.T) {
 	changed(t, "H.1 done\n", "status = \"running\"", "status = \"done\"", "done", "H.1")
