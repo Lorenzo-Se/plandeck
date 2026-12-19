@@ -53,11 +53,31 @@ A path of **Steps** that work in a project travels, defined once as data; a buil
 _Avoid_: workflow, pipeline, process
 
 **Step**:
-One stop on a **Flow**: a skill an agent runs, such as grilling or writing a spec, or an automated action, such as opening or merging a pull request. plandeck recognises a **Step** from what it observes, never from what an agent reports.
-_Avoid_: phase, stage
+One stop on a **Flow**, such as grilling, writing a spec or a merged pull request, recognised by its **Markers**. plandeck recognises a **Step** from what it observes, never from what an agent reports. A **Flow** says which **Steps** may follow each one; work may skip a **Step**.
+_Avoid_: phase, stage, skill
+
+**Marker**:
+An observable sign that work is at a **Step**: a skill being run, a label, a heading in an issue body, a branch, a pull request or a closed **Task**.
+_Avoid_: signal, trigger, event
+
+**Activity**:
+A skill run that marks no **Step** of its own, shown under the **Step** the work is at, such as test-driven development during a build.
+_Avoid_: sub-step, action
+
+**Entry point**:
+A **Step** where work can join a **Flow** without having passed any earlier one, such as triage for an incoming bug.
+_Avoid_: on-ramp, start step
+
+**Project Step**:
+A **Step** of the project as a whole rather than of one piece of work, such as setting the repository up or a retrospective.
+_Avoid_: repo step, maintenance
+
+**Work Step**:
+A **Step** walked by a **Parent**, or by a **Task** without children. The children of a **Parent** walk no **Steps**: they show their state and **Activity** inside the **Parent's** build.
+_Avoid_: task step
 
 **Trail**:
-The **Steps** a **Parent** and its children have already passed, each with when it happened and which session took it.
+The **Steps** a **Parent** has already passed and the **Activity** of its children, each with when it happened and which session took it.
 _Avoid_: history, log, replay
 
 **Loop**:
