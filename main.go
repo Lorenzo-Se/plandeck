@@ -27,6 +27,9 @@ const usage = `Usage: plandeck next                              one line per ta
        plandeck drop <id> [--reason <text>]       drop a task that will not be done
        plandeck reopen <id>                       make a done or dropped task open again
        plandeck init                              create docs/roadmap.toml and print the paragraph for AGENTS.md
+       plandeck migrate [--apply]                 move docs/roadmap.toml to the issues of the origin
+                                                  remote's repository (or --repo); without --apply only
+                                                  show what it would create
        plandeck help                              this text
 
 All commands but init and help use docs/roadmap.toml in this folder or the nearest parent, or else

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Lorenzo-Se/plandeck/internal/issuehost"
@@ -234,5 +235,30 @@ func TestMigrateNeedsARoadmapFile(t *testing.T) {
 	out, errOut, code := runEnv(h.env(), dir, "migrate")
 	if out != "" || errOut != "no docs/roadmap.toml in this folder or above (run plandeck init)\n" || code != 1 {
 		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+func TestMigrateToTheRepositoryRepoNames(t *testing.T) {
+	dir, h := migrating(t, "[[group]]\nname = \"G\"\n\n[[group.task]]\nid = \"a\"\ntitle = \"A\"\nstatus = \"open\"\n")
+	lab := issuehost.NewFake()
+	h.byRepo["gitlab.example.com/acme/garden"] = lab
+	runOK(t, h, dir, "a -> #1\nCreated 1 issues in gitlab.example.com/acme/garden and removed docs/roadmap.toml.\n",
+		"migrate", "--apply", "--repo", "gitlab.example.com/acme/garden")
+	wrote(t, lab, `create label "group:G"`, `create #1 "A" labels "group:G"`)
+	wrote(t, h.byRepo["acme/garden"])
+}
+
+func TestMigrateTakesNoSource(t *testing.T) {
+	dir, h := migrating(t, toMigrate)
+	out, errOut, code := runEnv(h.env(), dir, "migrate", "--source", "issues")
+	if out != "" || errOut != "--source does not go with migrate: it moves docs/roadmap.toml to the issues\n" || code != 2 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+func TestHelpNamesMigrate(t *testing.T) {
+	out, _, _ := runIn(t.TempDir(), "help")
+	if !strings.Contains(out, "plandeck migrate [--apply]") {
+		t.Fatalf("help: %q", out)
 	}
 }
