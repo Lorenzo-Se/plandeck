@@ -72,12 +72,7 @@ func runWrite(cmd string, args []string, detect func() (source.Source, error), s
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	store, ok := src.(write.Store)
-	if !ok {
-		fmt.Fprintf(stderr, "this roadmap source cannot be changed by plandeck %s yet\n", cmd)
-		return 1
-	}
-	res, err := change(src, store, write.Change{Op: stateCommands[cmd].op, ID: id, Comment: comment})
+	res, err := change(src, write.Change{Op: stateCommands[cmd].op, ID: id, Comment: comment})
 	if refused, ok := errors.AsType[*write.Refused](err); ok {
 		for _, p := range refused.Problems {
 			fmt.Fprintln(stderr, p)
@@ -114,7 +109,7 @@ func idOf(src source.Source, arg string) string {
 
 // change is the write path of every write command: it makes the change through the write layer and then
 // asks a running serve of the project to show it at once. It reads every task id of c as src reads it.
-func change(src source.Source, store write.Store, c write.Change) (write.Result, error) {
+func change(src source.Source, c write.Change) (write.Result, error) {
 	ids := func(list []string) []string {
 		out := make([]string, len(list))
 		for k, id := range list {
@@ -141,7 +136,7 @@ func change(src source.Source, store write.Store, c write.Change) (write.Result,
 	if c.RemoveAfter != nil {
 		c.RemoveAfter = ids(c.RemoveAfter)
 	}
-	res, err := write.Do(store, c)
+	res, err := write.Do(src, c)
 	if err == nil {
 		server.Reload(src.Key())
 	}

@@ -30,15 +30,6 @@ type Issue struct {
 	OutsideParent string
 }
 
-// Host is the issue host of one repository.
-type Host interface {
-	// Issues returns every open issue and every issue closed at or after since, ordered by number.
-	Issues(since time.Time) ([]Issue, error)
-	// Lookup returns the issues with the given numbers, ordered by number. Numbers that name no issue
-	// (unknown, or a pull request) are left out.
-	Lookup(numbers []int) ([]Issue, error)
-}
-
 // Draft is a new issue.
 type Draft struct {
 	Title, Body string
@@ -54,10 +45,14 @@ type ParentRules struct {
 	Children int    // how many children one Parent may have; 0 = no limit
 }
 
-// Writer is an issue host that write commands can change. Each operation changes the host at once; a failed
-// operation changes nothing.
-type Writer interface {
-	Host
+// Host is the issue host of one repository. Each write operation changes the host at once; a failed one
+// changes nothing.
+type Host interface {
+	// Issues returns every open issue and every issue closed at or after since, ordered by number.
+	Issues(since time.Time) ([]Issue, error)
+	// Lookup returns the issues with the given numbers, ordered by number. Numbers that name no issue
+	// (unknown, or a pull request) are left out.
+	Lookup(numbers []int) ([]Issue, error)
 	// Create opens a new issue and returns its number. A Parent is set in the same call, so the issue never
 	// exists without it.
 	Create(d Draft) (int, error)

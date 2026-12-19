@@ -148,11 +148,6 @@ func runTask(cmd string, args []string, cwd string, detect func() (source.Source
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	store, ok := src.(write.Store)
-	if !ok {
-		fmt.Fprintf(stderr, "this roadmap source cannot be changed by plandeck %s yet\n", cmd)
-		return 1
-	}
 	// The issue source numbers new tasks itself (the host does); the TOML source needs an id.
 	_, numbered := src.(*source.Issues)
 	if cmd == "add" && numbered && id.set {
@@ -165,7 +160,7 @@ func runTask(cmd string, args []string, cwd string, detect func() (source.Source
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
-	res, err := change(src, store, c)
+	res, err := change(src, c)
 	if refused, ok := errors.AsType[*write.Refused](err); ok {
 		for _, p := range refused.Problems {
 			fmt.Fprintln(stderr, p)

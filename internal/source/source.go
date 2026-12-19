@@ -17,6 +17,7 @@ import (
 
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
 	"github.com/Lorenzo-Se/plandeck/internal/worktree"
+	"github.com/Lorenzo-Se/plandeck/internal/write"
 )
 
 // Source is a Roadmap source.
@@ -30,6 +31,8 @@ type Source interface {
 	Load() (roadmap.Roadmap, []string)
 	// Watch returns the roadmap as serve follows it. It reads nothing until its first Poll.
 	Watch() Live
+	// Begin starts a write command's change (ADR-0004).
+	write.Store
 }
 
 // Live is a roadmap followed over time. serve calls Poll and then PollWorktrees from one goroutine on every

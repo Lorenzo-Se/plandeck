@@ -196,8 +196,8 @@ func TestGitHubParentRules(t *testing.T) {
 	}
 }
 
-var _ Writer = (*GitHub)(nil)
-var _ Writer = (*Fake)(nil)
+var _ Host = (*GitHub)(nil)
+var _ Host = (*Fake)(nil)
 
 // EnsureLabels creates only the labels the repository lacks, and reports them; it touches no issue.
 func TestGitHubEnsureLabels(t *testing.T) {

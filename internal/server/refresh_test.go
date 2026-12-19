@@ -37,10 +37,11 @@ func (c *clock) advance(d time.Duration) {
 // host is an issue host whose issues the test replaces, that counts the reads and that can hold reads
 // until the test lets them go, as a slow network does.
 type host struct {
-	mu    sync.Mutex
-	fake  *issuehost.Fake
-	reads int
-	gate  chan struct{} // nil: reads answer at once
+	issuehost.Host // serve never writes (ADR-0005): the write operations are left nil
+	mu             sync.Mutex
+	fake           *issuehost.Fake
+	reads          int
+	gate           chan struct{} // nil: reads answer at once
 }
 
 func newHost(issues ...issuehost.Issue) *host { return &host{fake: issuehost.NewFake(issues...)} }

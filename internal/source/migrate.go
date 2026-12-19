@@ -27,11 +27,7 @@ type MigratedTask struct {
 // PlanMigration plans the move of r, a roadmap that passed Check, to the issues of s, checking its Parents
 // against the host's parent rules (ADR-0006). It changes nothing.
 func (s *Issues) PlanMigration(r roadmap.Roadmap) (Migration, error) {
-	w, ok := s.host.(issuehost.Writer)
-	if !ok {
-		return Migration{}, errors.New("plandeck cannot change the issues of this host yet")
-	}
-	rules, err := w.ParentRules()
+	rules, err := s.host.ParentRules()
 	if err != nil {
 		return Migration{}, err
 	}
@@ -85,10 +81,6 @@ func (s *Issues) Migrate(m Migration, created func(id string, n int)) error {
 	if len(m.Unstorable) > 0 {
 		return errors.New("the host cannot store every parent")
 	}
-	w, ok := s.host.(issuehost.Writer)
-	if !ok {
-		return errors.New("plandeck cannot change the issues of this host yet")
-	}
 	numbers := map[string]int{}
 	type dep struct{ kind, id string }
 	later := map[int][]dep{} // issue number -> Dependencies added once all issues exist
@@ -113,7 +105,7 @@ func (s *Issues) Migrate(m Migration, created func(id string, n int)) error {
 				}
 			}
 		}
-		n, err := w.Create(d)
+		n, err := s.host.Create(d)
 		if err != nil {
 			return err
 		}
@@ -130,13 +122,13 @@ func (s *Issues) Migrate(m Migration, created func(id string, n int)) error {
 		for _, d := range later[n] {
 			labels = append(labels, d.kind+":"+taskID(numbers[d.id]))
 		}
-		if err := w.AddLabels(n, labels); err != nil {
+		if err := s.host.AddLabels(n, labels); err != nil {
 			return err
 		}
 	}
 	for _, t := range m.Order {
 		if t.Status == roadmap.Done {
-			if err := w.Close(numbers[t.ID], issuehost.Closed); err != nil {
+			if err := s.host.Close(numbers[t.ID], issuehost.Closed); err != nil {
 				return err
 			}
 		}

@@ -24,15 +24,11 @@ func (s *Issues) TaskID(arg string) string {
 // outside the window). For a reopen of a Dropped task, the roadmap holds that task as if it were done, so
 // that reopen can bring it back.
 func (s *Issues) Begin(c write.Change) (write.Tx, error) {
-	w, ok := s.host.(issuehost.Writer)
-	if !ok {
-		return nil, errors.New("plandeck cannot change the issues of this host yet")
-	}
 	issues, err := s.fetch()
 	if err != nil {
 		return nil, err
 	}
-	tx := &issuesTx{host: w, list: issues, issues: map[int]issuehost.Issue{}}
+	tx := &issuesTx{host: s.host, list: issues, issues: map[int]issuehost.Issue{}}
 	for _, i := range issues {
 		tx.issues[i.Number] = i
 	}
@@ -46,7 +42,7 @@ func (s *Issues) Begin(c write.Change) (write.Tx, error) {
 	}
 	if len(missing) > 0 {
 		slices.Sort(missing)
-		found, err := w.Lookup(missing)
+		found, err := s.host.Lookup(missing)
 		if err != nil {
 			return nil, err
 		}
@@ -84,15 +80,11 @@ var setupLabels = []string{running, "wontfix"}
 // Setup prepares the repository to hold the roadmap: it creates the labels running and wontfix where they
 // are missing and returns those it created. Other labels are created when a write first needs them.
 func (s *Issues) Setup() (created []string, err error) {
-	w, ok := s.host.(issuehost.Writer)
-	if !ok {
-		return nil, errors.New("plandeck cannot change the issues of this host yet")
-	}
-	return w.EnsureLabels(setupLabels)
+	return s.host.EnsureLabels(setupLabels)
 }
 
 type issuesTx struct {
-	host     issuehost.Writer
+	host     issuehost.Host
 	list     []issuehost.Issue       // as read by Begin, ordered by number
 	issues   map[int]issuehost.Issue // the same by number
 	r        roadmap.Roadmap         // the roadmap of list, with the links of open tasks to Dropped ones

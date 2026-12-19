@@ -264,7 +264,7 @@ func TestGitLabRemoveParent(t *testing.T) {
 }
 
 // The GitLab adapter is an issue host write commands can change.
-var _ Writer = (*GitLab)(nil)
+var _ Host = (*GitLab)(nil)
 
 func TestGitLabEditLabelsAndComment(t *testing.T) {
 	title, body := "Seed packs", "All of them"
