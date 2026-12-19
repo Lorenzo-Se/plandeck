@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
@@ -58,6 +59,21 @@ func runMigrate(args []string, cwd string, choice source.Choice, env source.Env,
 		fmt.Fprintln(stdout, "Nothing changed: plandeck migrate --apply does it.")
 		return 0
 	}
+	count := 0
+	err = issues.Migrate(m, func(id string, n int) {
+		count++
+		fmt.Fprintf(stdout, "%s -> #%d\n", id, n)
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "%s\n%s is unchanged; %d of %d issues were created (listed above)\n", err, display, count, len(m.Order))
+		return 1
+	}
+	path, _ := from.(*source.TOML).File()
+	if err := os.Remove(path); err != nil {
+		fmt.Fprintf(stderr, "created %d issues, but %s could not be removed: %v\n", count, display, err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "Created %d issues in %s and removed %s.\n", count, issues.Key(), display)
 	return 0
 }
 

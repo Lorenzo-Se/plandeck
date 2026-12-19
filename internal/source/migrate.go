@@ -57,3 +57,70 @@ func (s *Issues) PlanMigration(r roadmap.Roadmap) (Migration, error) {
 	}
 	return m, nil
 }
+
+// Migrate creates the issues of m in its order, each with its labels and its Parent; Dependencies on an issue
+// created later are added once it has its number, and done tasks are closed last. created is told each
+// task's new number as soon as its issue exists, so that a failure part of the way leaves a record of what
+// was created. It refuses, creating nothing, while m has a Parent the host cannot store.
+func (s *Issues) Migrate(m Migration, created func(id string, n int)) error {
+	if len(m.Unstorable) > 0 {
+		return errors.New("the host cannot store every Parent")
+	}
+	w, ok := s.host.(issuehost.Writer)
+	if !ok {
+		return errors.New("plandeck cannot change the issues of this host yet")
+	}
+	numbers := map[string]int{}
+	type dep struct{ kind, id string }
+	later := map[int][]dep{} // issue number -> Dependencies added once all issues exist
+	for _, t := range m.Order {
+		d := issuehost.Draft{Title: t.Title, Body: t.Note, Parent: numbers[t.PartOf]}
+		if t.Group != "" {
+			d.Labels = append(d.Labels, groupLabel(t.Group))
+		}
+		if t.Status == roadmap.Running {
+			d.Labels = append(d.Labels, running)
+		}
+		var missing []dep
+		for _, kd := range []struct {
+			kind string
+			ids  []string
+		}{{"needs", t.Needs}, {"after", t.After}} {
+			for _, id := range kd.ids {
+				if n, ok := numbers[id]; ok {
+					d.Labels = append(d.Labels, kd.kind+":"+taskID(n))
+				} else {
+					missing = append(missing, dep{kd.kind, id})
+				}
+			}
+		}
+		n, err := w.Create(d)
+		if err != nil {
+			return err
+		}
+		numbers[t.ID] = n
+		created(t.ID, n)
+		later[n] = missing
+	}
+	for _, t := range m.Order {
+		n := numbers[t.ID]
+		if len(later[n]) == 0 {
+			continue
+		}
+		var labels []string
+		for _, d := range later[n] {
+			labels = append(labels, d.kind+":"+taskID(numbers[d.id]))
+		}
+		if err := w.AddLabels(n, labels); err != nil {
+			return err
+		}
+	}
+	for _, t := range m.Order {
+		if t.Status == roadmap.Done {
+			if err := w.Close(numbers[t.ID], issuehost.Closed); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

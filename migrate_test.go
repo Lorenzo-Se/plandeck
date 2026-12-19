@@ -71,3 +71,35 @@ func TestMigrateDryRunShowsWhatItWouldCreate(t *testing.T) {
 		t.Fatal("the dry run changed docs/roadmap.toml")
 	}
 }
+
+func TestMigrateApplyCreatesTheIssuesAndRemovesTheFile(t *testing.T) {
+	dir, h := migrating(t, toMigrate)
+	f := h.byRepo["acme/garden"]
+	out, errOut, code := runEnv(h.env(), dir, "migrate", "--apply")
+	want := "A.1 -> #1\n" +
+		"A.3 -> #2\n" +
+		"A.2 -> #3\n" +
+		"H.1 -> #4\n" +
+		"Created 4 issues in github.com/acme/garden and removed docs/roadmap.toml.\n"
+	if out != want || errOut != "" || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+	wrote(t, f,
+		`create label "group:Accounts"`,
+		`create #1 "Sign-up" labels "group:Accounts"`,
+		`create #2 "Accounts done right" labels "group:Accounts"`,
+		`create label "running"`,
+		`create label "needs:#1"`,
+		`create #3 "Roles" body "who may do what" labels "group:Accounts" "running" "needs:#1" parent #2`,
+		`create label "group:Harvest"`,
+		`create #4 "Harvest posts" labels "group:Harvest"`,
+		`create label "after:#4"`,
+		`add labels #3 "after:#4"`,
+		`close #1 as done`,
+	)
+	if _, err := os.Stat(filepath.Join(dir, "docs", "roadmap.toml")); !os.IsNotExist(err) {
+		t.Fatalf("docs/roadmap.toml is still there: %v", err)
+	}
+	runOK(t, h, dir, "#2  Accounts done right\n#4  Harvest posts\n", "next")
+	runOK(t, h, dir, "", "check")
+}
