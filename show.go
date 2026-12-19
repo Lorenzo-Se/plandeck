@@ -24,7 +24,9 @@ type shown struct {
 	NeededBy []ref  `json:"neededBy"` // tasks that need this one
 	Before   []ref  `json:"before"`   // tasks that come after this one
 	Parent   *ref   `json:"parent,omitempty"`
-	Children []ref  `json:"children"`
+	// OutsideParent names a parent outside the project (issue source), as "owner/repo#12".
+	OutsideParent string `json:"outsideParent,omitempty"`
+	Children      []ref  `json:"children"`
 }
 
 // ref is a related task.
@@ -87,6 +89,9 @@ func runShow(args []string, detect func() (source.Source, error), stdout, stderr
 	if s.Parent != nil {
 		line("part of", refs([]ref{*s.Parent}))
 	}
+	if s.OutsideParent != "" {
+		line("part of", s.OutsideParent+" (outside this project)")
+	}
 	line("children", refs(s.Children))
 	line("note", strings.TrimRight(s.Note, "\n"))
 	return 0
@@ -140,7 +145,7 @@ func show(r roadmap.Roadmap, id string) (shown, bool) {
 		return out
 	}
 	s := shown{
-		ID: t.ID, Title: t.Title, Group: group[t.ID], Status: string(t.Status), State: state(t), Note: t.Note,
+		ID: t.ID, Title: t.Title, Group: group[t.ID], Status: string(t.Status), State: state(t), Note: t.Note, OutsideParent: t.OutsideParent,
 		Needs: refsOf(t.Needs), After: refsOf(t.After), NeededBy: []ref{}, Before: []ref{}, Children: []ref{},
 	}
 	for _, o := range tasks {

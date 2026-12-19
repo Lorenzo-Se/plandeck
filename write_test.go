@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Lorenzo-Se/plandeck/internal/issuehost"
 )
 
 // handKept is a roadmap kept by hand with comments, odd spacing, a literal string, a multi-line array and a
@@ -359,5 +361,20 @@ func TestWritesRefusedOnAFileThatDoesNotParse(t *testing.T) {
 	}
 	if got := roadmapOf(t, dir); got != broken {
 		t.Fatalf("file changed:\n%s", got)
+	}
+}
+
+// show names a parent outside the project as information (review L1).
+func TestShowAParentOutsideTheProject(t *testing.T) {
+	outside := open(12, "Share recipes", "group:Social")
+	outside.OutsideParent = "acme/recipes#4"
+	dir, h := github(t, "https://github.com/acme/garden.git", append(append([]issuehost.Issue{}, garden...), outside)...)
+	out, errOut, code := runEnv(h.env(), dir, "show", "12")
+	if out != "#12  Share recipes\nstatus:     open, ready\ngroup:      Social\npart of:    acme/recipes#4 (outside this project)\n" || errOut != "" || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+	out, _, _ = runEnv(h.env(), dir, "show", "12", "--json")
+	if !strings.Contains(out, `"outsideParent":"acme/recipes#4"`) {
+		t.Fatalf("json %s", out)
 	}
 }
