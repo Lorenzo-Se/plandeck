@@ -134,10 +134,10 @@ func TestEditOnGitHub(t *testing.T) {
 	runOK(t, h, dir, "#5 edited\n", "edit", "5", "--group", "Social")
 	wrote(t, f,
 		`edit #3 title "Reset the password" body "Send a mail."`,
+		`remove labels #3 "group:Accounts" "needs:#1"`,
 		`create label "needs:#2"`,
 		`create label "after:#4"`,
 		`add labels #3 "group:Social" "needs:#2" "after:#4"`,
-		`remove labels #3 "group:Accounts" "needs:#1"`,
 		`create label "group:Bugs"`,
 		`add labels #6 "group:Bugs"`,
 		`remove labels #3 "group:Social"`,
@@ -230,7 +230,7 @@ func TestReopenOnGitHub(t *testing.T) {
 	runOK(t, h, dir, "#9 reopened\n", "reopen", "9")
 	runOK(t, h, dir, "#15 reopened\n", "reopen", "15")
 	runOK(t, h, dir, "#16 reopened\n", "reopen", "16")
-	wrote(t, f, `reopen #9`, `reopen #15`, `remove labels #15 "running"`, `reopen #16`)
+	wrote(t, f, `reopen #9`, `remove labels #15 "running"`, `reopen #15`, `reopen #16`)
 	runOK(t, h, dir, "#2  Post a harvest\n#15  Newsletter\n#16  Old badges\n#3  Password reset\n#8  Delete the account\n#9  Login with a magic link\n#11  Store the profiles\n#6  Fix the footer\n", "next")
 	runRefused(t, h, f, dir, "unknown task \"#77\"\n", "reopen", "77")
 }
@@ -339,4 +339,40 @@ func TestParentLimitsCountWhatTheHostHolds(t *testing.T) {
 	runRefused(t, h, f, dir, "GitHub allows 8 levels: #68 is at level 8 already\n", "add", "x", "--part-of", "68")
 	runOK(t, h, dir, "#2 edited\n", "edit", "2", "--part-of", "3")
 	wrote(t, f, `set parent #2 #3`)
+}
+
+// A host that fails part of the way through a write leaves what was done before; the error says what that
+// was (review L4). The riskiest step, the parent, comes first.
+func TestAWriteThatFailsPartOfTheWaySaysWhatWasDone(t *testing.T) {
+	dir, h, f := gardenHost(t)
+	timeout := errors.New("gh api graphql failed: timeout")
+	f.FailAfter(2, timeout)
+	out, errOut, code := runEnv(h.env(), dir, "edit", "3", "--title", "Reset", "--part-of", "2", "--needs", "2", "--remove-needs", "1")
+	if out != "" || errOut != "gh api graphql failed: timeout\n"+
+		"#3: before the failure plandeck set its parent to #2 and took off the labels \"needs:#1\"\n" || code != 1 {
+		t.Fatalf("edit: got %q %q %d", out, errOut, code)
+	}
+	wrote(t, f, `set parent #3 #2`, `remove labels #3 "needs:#1"`)
+
+	dir, h, f = gardenHost(t)
+	f.FailAfter(1, timeout)
+	out, errOut, code = runEnv(h.env(), dir, "done", "2", "--comment", "posts work")
+	if out != "" || errOut != "gh api graphql failed: timeout\n#2: before the failure plandeck posted the comment\n" || code != 1 {
+		t.Fatalf("done: got %q %q %d", out, errOut, code)
+	}
+	wrote(t, f, `comment #2 "posts work"`)
+
+	// A single step that fails says nothing more.
+	dir, h, f = gardenHost(t)
+	f.FailAfter(0, timeout)
+	if _, errOut, code := runEnv(h.env(), dir, "start", "2"); errOut != "gh api graphql failed: timeout\n" || code != 1 {
+		t.Fatalf("start: got %q %d", errOut, code)
+	}
+}
+
+// reopen takes off a leftover running label before it reopens: if the reopen fails, the issue stays closed.
+func TestReopenTakesOffRunningFirst(t *testing.T) {
+	dir, h, f := gardenHost(t, append(append([]issuehost.Issue{}, garden...), closed(15, "Newsletter", "2026-12-10", "running"))...)
+	runOK(t, h, dir, "#15 reopened\n", "reopen", "15")
+	wrote(t, f, `remove labels #15 "running"`, `reopen #15`)
 }

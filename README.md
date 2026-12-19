@@ -152,7 +152,7 @@ plandeck reads what already exists on the host as it is and reports what is inva
 
 ### Write commands
 
-The write commands change the roadmap the same way in both sources. Each one loads the roadmap fresh, applies the change, runs the same check as `plandeck check`, and only then writes. A change that would bring a problem, or that the source cannot store, is refused with the problem and exit 1, and nothing changes. A problem the roadmap has already blocks only the writes to the task it names that do not fix it: other tasks can still be changed, and the write that fixes it (`stop`, `edit --remove-needs`, `drop`, …) goes through. There is no `--force`; to bypass the check, edit the file or the issue by hand.
+The write commands change the roadmap the same way in both sources. Each one loads the roadmap fresh, applies the change, runs the same check as `plandeck check`, and only then writes. A change that would bring a problem, or that the source cannot store, is refused with the problem and exit 1, and nothing changes. A problem the roadmap has already blocks only the writes to the task it names that do not fix it: other tasks can still be changed, and the write that fixes it (`stop`, `edit --remove-needs`, `drop`, …) goes through. There is no `--force`; to bypass the check, edit the file or the issue by hand. A TOML write replaces the file in one step. In the issue source one write can take several calls to the host (an `edit` that changes the parent, labels and title, `done` with a comment); when the host fails part of the way, the calls before stay done and the error lists them.
 
 | Command | Effect |
 |---|---|

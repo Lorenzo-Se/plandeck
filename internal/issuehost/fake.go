@@ -19,6 +19,10 @@ type Fake struct {
 	rules  ParentRules
 	blocks map[int]string // issue number -> what is in the way of a Parent link with it
 	writes []string
+	// writesLeft is how many more write operations succeed before every write fails with writeErr; -1 for
+	// no limit.
+	writesLeft int
+	writeErr   error
 }
 
 // GitHubRules are GitHub's documented sub-issue limits (ADR-0006).
@@ -27,7 +31,7 @@ var GitHubRules = ParentRules{Host: "GitHub", Levels: 8, Children: 100}
 // NewFake returns a host that holds issues; the repository has the labels they carry, and GitHub's parent
 // rules.
 func NewFake(issues ...Issue) *Fake {
-	f := &Fake{issues: slices.Clone(issues), labels: map[string]bool{}, rules: GitHubRules}
+	f := &Fake{issues: slices.Clone(issues), labels: map[string]bool{}, rules: GitHubRules, writesLeft: -1}
 	for k, i := range issues {
 		f.issues[k].Labels = slices.Clone(i.Labels) // writes must not reach the caller's issues
 		for _, l := range i.Labels {
@@ -42,6 +46,30 @@ func (f *Fake) Fail(err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.err = err
+}
+
+// FailAfter lets n more write operations succeed and makes every later one fail with err, as when the
+// network goes down in the middle of a write command.
+func (f *Fake) FailAfter(n int, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.writesLeft, f.writeErr = n, err
+}
+
+// write counts one write operation; it returns the error the operation fails with, nil when it may go on.
+// f.mu must be held.
+func (f *Fake) write() error {
+	if f.err != nil {
+		return f.err
+	}
+	switch f.writesLeft {
+	case -1:
+		return nil
+	case 0:
+		return f.writeErr
+	}
+	f.writesLeft--
+	return nil
 }
 
 // SetRules sets the parent rules the host reports.
@@ -108,8 +136,8 @@ func (f *Fake) matching(keep func(Issue) bool) ([]Issue, error) {
 func (f *Fake) Create(d Draft) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.err != nil {
-		return 0, f.err
+	if err := f.write(); err != nil {
+		return 0, err
 	}
 	if d.Parent != 0 && f.issue(d.Parent) == nil {
 		return 0, fmt.Errorf("no issue #%d", d.Parent)
@@ -175,8 +203,8 @@ func (f *Fake) AddLabels(n int, labels []string) error {
 func (f *Fake) EnsureLabels(labels []string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.err != nil {
-		return nil, f.err
+	if err := f.write(); err != nil {
+		return nil, err
 	}
 	var created []string
 	for _, l := range labels {
@@ -267,8 +295,8 @@ func (f *Fake) CheckParent(child, parent int) error {
 func (f *Fake) change(n int, do func(i *Issue) string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.err != nil {
-		return f.err
+	if err := f.write(); err != nil {
+		return err
 	}
 	i := f.issue(n)
 	if i == nil {

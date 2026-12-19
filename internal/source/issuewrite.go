@@ -203,70 +203,105 @@ func (tx *issuesTx) labelChange(c write.Change, after roadmap.Roadmap) (add, rem
 	return add, remove
 }
 
-// Commit performs c on the host, one host operation after the other. Labels the change needs are created on
-// the host when missing.
+// Commit performs c on the host, one host operation after the other, the one most likely to be refused
+// first. Labels the change needs are created on the host when missing. When a step fails, the steps before
+// it stay done, and the error says which they were.
 func (tx *issuesTx) Commit(c write.Change, after roadmap.Roadmap) (string, error) {
 	n, _ := number(c.ID)
-	switch c.Op {
-	case write.Add:
-		n, err := tx.host.Create(draft(c))
+	if c.Op == write.Add {
+		n, err := tx.host.Create(draft(c)) // one call: the issue never exists without its Parent
 		if err != nil {
 			return "", err
 		}
 		return taskID(n), nil
-	case write.Edit:
-		return c.ID, tx.edit(n, c, after)
-	case write.Start:
-		return c.ID, tx.host.AddLabels(n, []string{running})
-	case write.Stop:
-		return c.ID, tx.host.RemoveLabels(n, []string{running})
-	case write.Done, write.Drop:
-		// The comment comes first: GitHub drops the comment of a close on an issue that is closed already.
-		if c.Comment != "" {
-			if err := tx.host.Comment(n, c.Comment); err != nil {
+	}
+	var done []string
+	for _, s := range tx.steps(n, c, after) {
+		if err := s.do(); err != nil {
+			if len(done) == 0 {
 				return "", err
 			}
+			return "", fmt.Errorf("%w\n%s: before the failure plandeck %s", err, c.ID, and(done))
+		}
+		done = append(done, s.what)
+	}
+	return c.ID, nil
+}
+
+// step is one host operation of a write, and what it did in words, as in "posted the comment".
+type step struct {
+	what string
+	do   func() error
+}
+
+// steps returns the host operations that store c on issue n, in order.
+func (tx *issuesTx) steps(n int, c write.Change, after roadmap.Roadmap) []step {
+	labels := func(verb string, labels []string, do func(int, []string) error) step {
+		return step{fmt.Sprintf("%s the labels %s", verb, quotedList(labels)), func() error { return do(n, labels) }}
+	}
+	switch c.Op {
+	case write.Edit:
+		var steps []step
+		if p, _ := number(deref(c.PartOf)); c.PartOf != nil && p != tx.issues[n].Parent {
+			what := "removed its parent"
+			if p != 0 {
+				what = "set its parent to " + taskID(p)
+			}
+			steps = append(steps, step{what, func() error { return tx.host.SetParent(n, p) }}) // 0 removes the link
+		}
+		add, remove := tx.labelChange(c, after)
+		if len(remove) > 0 {
+			steps = append(steps, labels("took off", remove, tx.host.RemoveLabels))
+		}
+		if len(add) > 0 {
+			steps = append(steps, labels("added", add, tx.host.AddLabels))
+		}
+		if c.Title != nil || c.Note != nil {
+			steps = append(steps, step{"changed its title or body", func() error { return tx.host.Edit(n, c.Title, c.Note) }})
+		}
+		return steps
+	case write.Start:
+		return []step{labels("added", []string{running}, tx.host.AddLabels)}
+	case write.Stop:
+		return []step{labels("took off", []string{running}, tx.host.RemoveLabels)}
+	case write.Done, write.Drop:
+		var steps []step
+		// The comment comes first: GitHub drops the comment of a close on an issue that is closed already.
+		if c.Comment != "" {
+			steps = append(steps, step{"posted the comment", func() error { return tx.host.Comment(n, c.Comment) }})
 		}
 		as := issuehost.Closed
 		if c.Op == write.Drop {
 			as = issuehost.Dropped
 		}
-		return c.ID, tx.host.Close(n, as)
+		return append(steps, step{"closed it", func() error { return tx.host.Close(n, as) }})
 	case write.Reopen:
-		if err := tx.host.Reopen(n); err != nil {
-			return "", err
-		}
-		// A running label left from before the close would make the reopened task running.
+		var steps []step
+		// A running label left from before the close would make the reopened task running; taken off first, a
+		// failed reopen leaves a closed issue that is no worse.
 		if slices.Contains(tx.issues[n].Labels, running) {
-			return c.ID, tx.host.RemoveLabels(n, []string{running})
+			steps = append(steps, labels("took off", []string{running}, tx.host.RemoveLabels))
 		}
-		return c.ID, nil
+		return append(steps, step{"reopened it", func() error { return tx.host.Reopen(n) }})
 	}
-	return "", fmt.Errorf("plandeck %s cannot change the issue source yet", c.Op)
+	return []step{{"", func() error { return fmt.Errorf("unknown change %q", c.Op) }}}
 }
 
-// edit changes title and body, then the labels, then the Parent of issue n.
-func (tx *issuesTx) edit(n int, c write.Change, after roadmap.Roadmap) error {
-	if c.Title != nil || c.Note != nil {
-		if err := tx.host.Edit(n, c.Title, c.Note); err != nil {
-			return err
-		}
+// quotedList returns labels as "a" "b".
+func quotedList(labels []string) string {
+	q := make([]string, len(labels))
+	for k, l := range labels {
+		q[k] = strconv.Quote(l)
 	}
-	add, remove := tx.labelChange(c, after)
-	if len(add) > 0 {
-		if err := tx.host.AddLabels(n, add); err != nil {
-			return err
-		}
+	return strings.Join(q, " ")
+}
+
+// and joins words as "a, b and c".
+func and(words []string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
 	}
-	if len(remove) > 0 {
-		if err := tx.host.RemoveLabels(n, remove); err != nil {
-			return err
-		}
-	}
-	if p, _ := number(deref(c.PartOf)); c.PartOf != nil && p != tx.issues[n].Parent { // 0 for none: removes the link
-		return tx.host.SetParent(n, p)
-	}
-	return nil
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }
 
 // groupOf returns the name of the group of task id in r.
