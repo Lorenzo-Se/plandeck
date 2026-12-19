@@ -198,3 +198,26 @@ func TestGitHubParentRules(t *testing.T) {
 
 var _ Writer = (*GitHub)(nil)
 var _ Writer = (*Fake)(nil)
+
+// EnsureLabels creates only the labels the repository lacks, and reports them; it touches no issue.
+func TestGitHubEnsureLabels(t *testing.T) {
+	// Hand-made in the shape of the recorded resolve.json: the repository has "running", not "wontfix".
+	resolved := `{"data":{"repository":{"id":"R_kgDOWIE4Fg","l0":{"id":"LA_running"},"l1":null}}}`
+	gh, rec := github(t, reply{body: resolved}, reply{body: createdLabel})
+	created, err := gh.EnsureLabels([]string{"running", "wontfix"})
+	if err != nil || !reflect.DeepEqual(created, []string{"wontfix"}) {
+		t.Fatalf("got %q %v", created, err)
+	}
+	if len(rec.calls) != 2 {
+		t.Fatalf("calls %q", rec.calls)
+	}
+	if q := arg(rec.calls[0], "query"); strings.Contains(q, "issue(") || arg(rec.calls[0], "l0") != "running" || arg(rec.calls[0], "l1") != "wontfix" {
+		t.Fatalf("resolve call %q", rec.calls[0])
+	}
+	mutation(t, rec.calls[1], "createLabel", map[string]string{"repo": repoID, "label": "wontfix", "color": "ededed"})
+
+	gh, rec = github(t, reply{body: `{"data":{"repository":{"id":"R_kgDOWIE4Fg","l0":{"id":"LA_running"},"l1":{"id":"LA_wontfix"}}}}`})
+	if created, err := gh.EnsureLabels([]string{"running", "wontfix"}); err != nil || created != nil || len(rec.calls) != 1 {
+		t.Fatalf("got %q %v, calls %q", created, err, rec.calls)
+	}
+}
