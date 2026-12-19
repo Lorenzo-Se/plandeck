@@ -304,3 +304,16 @@ func TestDropATaskOnlyClosedTasksBuildOn(t *testing.T) {
 	runRefused(t, h, f, dir, "#9: after #10, which was closed as not planned\n", "drop", "10")
 	wrote(t, f, `close #6 as not planned`)
 }
+
+// A write may name an issue closed long ago, outside the window Load reads (review M1).
+func TestWritesNameAnIssueClosedLongAgo(t *testing.T) {
+	issues := append(append([]issuehost.Issue{}, garden...),
+		closed(12, "Old spec", "2025-02-01"), dropped(13, "Old idea", "2025-02-01"))
+	dir, h, f := gardenHost(t, issues...)
+	runOK(t, h, dir, "#14 added\n", "add", "Follow-up", "--needs", "12")
+	runOK(t, h, dir, "#2 edited\n", "edit", "2", "--part-of", "12")
+	runRefused(t, h, f, dir, "#3: needs #13, which was closed as not planned\n", "edit", "3", "--needs", "13")
+	runRefused(t, h, f, dir, "#12 is done (reopen it first)\n", "edit", "12", "--title", "x")
+	wrote(t, f, `create label "needs:#12"`, `create #14 "Follow-up" labels "needs:#12"`, `set parent #2 #12`)
+	runOK(t, h, dir, "", "check")
+}
