@@ -135,6 +135,10 @@ func Detect(cwd string, choice Choice, env Env) (Source, error) {
 			if choice.Source == "issues" {
 				return nil, err
 			}
+			// The host is not trusted with glab's token until glab is logged in to it, but it may be GitLab.
+			if u, ok := errors.AsType[*unknownHost](err); ok {
+				return nil, fmt.Errorf("%w\norigin is on %s: if that is a GitLab instance, run glab auth login --hostname %s", ErrNone, u.host, u.host)
+			}
 			return nil, ErrNone
 		}
 	}
@@ -217,13 +221,22 @@ func origin(cwd string, onGitLab func(host string) bool) (hostRepo, error) {
 	case host == "gitlab.com" || onGitLab(host):
 		r, ok = gitLabRepo(host, path)
 	default:
-		return hostRepo{}, fmt.Errorf("%s is not a GitLab host glab is logged in to: run glab auth login --hostname %s, "+
-			"or name the repository with --repo host/group/project", host, host)
+		return hostRepo{}, &unknownHost{host}
 	}
 	if !ok {
 		return hostRepo{}, none
 	}
 	return r, nil
+}
+
+// unknownHost is an origin remote on a host that is neither GitHub nor a GitLab host glab is logged in to.
+type unknownHost struct {
+	host string
+}
+
+func (u *unknownHost) Error() string {
+	return fmt.Sprintf("%s is not a GitLab host glab is logged in to: run glab auth login --hostname %s, "+
+		"or name the repository with --repo host/group/project", u.host, u.host)
 }
 
 // remoteHostPath splits a git remote URL into host and path: scheme://[user@]host[:port]/path, or the scp-like

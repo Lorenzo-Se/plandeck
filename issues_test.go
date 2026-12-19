@@ -196,7 +196,7 @@ func TestNoRoadmapSource(t *testing.T) {
 	}{
 		{plain, []string{"next"}, none},
 		{noOrigin, []string{"next"}, none},
-		{bitbucket, []string{"check"}, none},
+		{bitbucket, []string{"check"}, none + "origin is on bitbucket.org: if that is a GitLab instance, run glab auth login --hostname bitbucket.org\n"},
 		{plain, []string{"next", "--source", "toml"}, none},
 		{plain, []string{"next", "--source", "issues"}, "no GitHub or GitLab origin remote here: name the repository with --repo owner/name or --repo host/group/project\n"},
 		{plain, []string{"next", "--source", "jira"}, "--source must be toml or issues, not \"jira\"\n"},
@@ -321,7 +321,9 @@ func TestNextFromGitLabIssues(t *testing.T) {
 func TestHostNamedGitLabIsNotTrusted(t *testing.T) {
 	dir, h := gitlab(t, "https://gitlab.evil.example/acme/garden.git", "gitlab.evil.example/acme/garden", garden...)
 	if out, errOut, code := runEnv(h.env(), dir, "next"); out != "" ||
-		errOut != "no docs/roadmap.toml in this folder or above (run plandeck init)\n" || code != 1 || len(h.opened) != 0 {
+		errOut != "no docs/roadmap.toml in this folder or above (run plandeck init)\n"+
+			"origin is on gitlab.evil.example: if that is a GitLab instance, run glab auth login --hostname gitlab.evil.example\n" ||
+		code != 1 || len(h.opened) != 0 {
 		t.Fatalf("got %q %q %d, opened %q", out, errOut, code, h.opened)
 	}
 }
@@ -330,7 +332,9 @@ func TestHostNamedGitLabIsNotTrusted(t *testing.T) {
 func TestSourceIssuesOnUnknownHost(t *testing.T) {
 	dir, h := gitlab(t, "https://git.example.com/acme/garden.git", "git.example.com/acme/garden", garden...)
 	if out, errOut, code := runEnv(h.env(), dir, "next"); out != "" ||
-		errOut != "no docs/roadmap.toml in this folder or above (run plandeck init)\n" || code != 1 || len(h.opened) != 0 {
+		errOut != "no docs/roadmap.toml in this folder or above (run plandeck init)\n"+
+			"origin is on git.example.com: if that is a GitLab instance, run glab auth login --hostname git.example.com\n" ||
+		code != 1 || len(h.opened) != 0 {
 		t.Fatalf("detected: got %q %q %d, opened %q", out, errOut, code, h.opened)
 	}
 	out, errOut, code := runEnv(h.env(), dir, "next", "--source", "issues")
