@@ -175,7 +175,7 @@ Flags of `add` and `edit`:
 | `--title <text>` | `edit` only: a new title |
 | `--remove-needs <ids>`, `--remove-after <ids>` | `edit` only: remove dependencies |
 
-Every write prints one line (`#42 added`, `1.1 done`, the branch name for `start`); `show` and the write commands print JSON instead with `--json`. After a write, a running `serve` of the same project shows the change at once.
+Every write prints one line (`#42 added`, `1.1 done`, the branch name for `start`); `next`, `check`, `show`, `migrate` and the write commands print JSON instead with `--json`. After a write, a running `serve` of the same project shows the change at once.
 
 Between the sources:
 

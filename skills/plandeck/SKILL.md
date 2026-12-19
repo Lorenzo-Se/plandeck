@@ -25,7 +25,7 @@ Run them in the project folder or below it.
 | `plandeck edit <id> [flags]` | Change an open or running task. |
 | `plandeck serve` | Board and graph in the browser for the user. |
 
-Flags of `add` and `edit`: `--group <name>`, `--needs <ids>`, `--after <ids>`, `--part-of <id>` (`none` removes the parent), `--body-file <file>` (`-` reads stdin). `edit` also takes `--title <text>`, `--remove-needs <ids>` and `--remove-after <ids>`; its `--needs` and `--after` add to the existing ones. Ids repeat or are separated by commas. `show` and the write commands print JSON with `--json`.
+Flags of `add` and `edit`: `--group <name>`, `--needs <ids>`, `--after <ids>`, `--part-of <id>` (`none` removes the parent), `--body-file <file>` (`-` reads stdin). `edit` also takes `--title <text>`, `--remove-needs <ids>` and `--remove-after <ids>`; its `--needs` and `--after` add to the existing ones. Ids repeat or are separated by commas. `next`, `check`, `show`, `migrate` and the write commands print JSON with `--json`.
 
 Ids are what `next` and `show` print. Issue numbers work with or without `#`. Where the ids are not issue numbers, `add` needs `--id <id>`, following the scheme of the group's neighbours; plandeck says when `--id` is required and when it is not allowed.
 

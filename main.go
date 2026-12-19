@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -38,7 +39,7 @@ All commands but init, migrate and help use docs/roadmap.toml in this folder or 
 the issues of the origin remote's repository: on GitHub (needs gh, logged in) or on GitLab, gitlab.com
 or self-hosted (needs glab, logged in to that host).
 add, edit, start, stop, done, drop and reopen are checked like check first and refused, exit 1,
-when the result would have a problem. show and these print JSON with --json.
+when the change would bring a problem. Every command but serve, init and help prints JSON with --json.
 In the issue source a task's id is its issue number (42 or #42): add prints the number of the new
 issue and takes no --id, and a parent is the host's own parent link (on GitHub a sub-issue).
 
@@ -97,6 +98,23 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var asJSON *bool
+	if cmd != "serve" {
+		asJSON = fs.Bool("json", false, "print the result as JSON")
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 {
+		line := "usage: plandeck " + cmd
+		if asJSON != nil {
+			line += " [--json]"
+		}
+		fmt.Fprintln(stderr, line)
+		return 2
+	}
 
 	src, err := source.Detect(cwd, choice, env)
 	if err != nil {
@@ -113,6 +131,14 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 		return 0
 	}
 	r, problems := src.Load()
+	if cmd == "check" && *asJSON {
+		if printJSON(stdout, struct {
+			Problems []string `json:"problems"`
+		}{append([]string{}, problems...)}) != 0 || len(problems) > 0 {
+			return 1
+		}
+		return 0
+	}
 	if len(problems) > 0 {
 		for _, p := range problems {
 			fmt.Fprintln(stderr, p)
@@ -120,10 +146,21 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 		return 1
 	}
 	if cmd == "next" {
+		type ready struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		}
+		list := []ready{}
 		for _, t := range roadmap.Build(r).Tasks {
 			if t.State == roadmap.StateReady {
-				fmt.Fprintf(stdout, "%s  %s\n", t.ID, t.Title)
+				list = append(list, ready{t.ID, t.Title})
 			}
+		}
+		if *asJSON {
+			return printJSON(stdout, list)
+		}
+		for _, t := range list {
+			fmt.Fprintf(stdout, "%s  %s\n", t.ID, t.Title)
 		}
 	}
 	return 0
