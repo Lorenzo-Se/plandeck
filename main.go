@@ -86,7 +86,7 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 	case "init":
 		return runInit(args[1:], cwd, choice, env, stdout, stderr)
 	case "start", "stop", "done", "drop", "reopen":
-		return runWrite(cmd, args[1:], detect(cwd, choice, env), stdout, stderr)
+		return runStateCommand(cmd, args[1:], detect(cwd, choice, env), stdout, stderr)
 	case "add", "edit":
 		return runTask(cmd, args[1:], cwd, detect(cwd, choice, env), stdout, stderr)
 	case "show":
@@ -140,9 +140,7 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 		return 0
 	}
 	if len(problems) > 0 {
-		for _, p := range problems {
-			fmt.Fprintln(stderr, p)
-		}
+		printLines(stderr, problems)
 		return 1
 	}
 	if cmd == "next" {

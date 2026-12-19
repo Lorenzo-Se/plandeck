@@ -35,9 +35,7 @@ func runMigrate(args []string, cwd string, choice source.Choice, env source.Env,
 	}
 	r, problems := from.Load()
 	if len(problems) > 0 {
-		for _, p := range problems {
-			fmt.Fprintln(stderr, p)
-		}
+		printLines(stderr, problems)
 		return 1
 	}
 	target, err := source.Detect(cwd, source.Choice{Source: "issues", Repo: choice.Repo}, env)
@@ -70,9 +68,7 @@ func runMigrate(args []string, cwd string, choice source.Choice, env source.Env,
 			if !*asJSON {
 				fmt.Fprintln(stdout, "Nothing changed: plandeck migrate --apply refuses while a parent cannot be stored.")
 			}
-			for _, p := range m.Unstorable {
-				fmt.Fprintln(stderr, p)
-			}
+			printLines(stderr, m.Unstorable)
 			return 1
 		}
 		if !*asJSON {
@@ -81,9 +77,7 @@ func runMigrate(args []string, cwd string, choice source.Choice, env source.Env,
 		return 0
 	}
 	if len(m.Unstorable) > 0 {
-		for _, p := range m.Unstorable {
-			fmt.Fprintln(stderr, p)
-		}
+		printLines(stderr, m.Unstorable)
 		return 1
 	}
 	count := 0

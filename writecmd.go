@@ -51,8 +51,8 @@ func parseOneArg(fs *flag.FlagSet, args []string, usage string, stderr io.Writer
 	return ids[0], true
 }
 
-// runWrite runs a write command that changes one task's state (stateCommands).
-func runWrite(cmd string, args []string, detect func() (source.Source, error), stdout, stderr io.Writer) int {
+// runStateCommand runs a write command that changes one task's state (stateCommands).
+func runStateCommand(cmd string, args []string, detect func() (source.Source, error), stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "print the result as JSON")
@@ -67,20 +67,12 @@ func runWrite(cmd string, args []string, detect func() (source.Source, error), s
 	if !ok {
 		return 2
 	}
-	src, err := detect()
-	if err != nil {
-		fmt.Fprintln(stderr, err)
+	src, ok := detected(detect, stderr)
+	if !ok {
 		return 1
 	}
-	res, err := change(src, write.Change{Op: stateCommands[cmd].op, ID: id, Comment: comment})
-	if refused, ok := errors.AsType[*write.Refused](err); ok {
-		for _, p := range refused.Problems {
-			fmt.Fprintln(stderr, p)
-		}
-		return 1
-	}
-	if err != nil {
-		fmt.Fprintln(stderr, err)
+	res, ok := change(src, write.Change{Op: stateCommands[cmd].op, ID: id, Comment: comment}, stderr)
+	if !ok {
 		return 1
 	}
 	if *asJSON {
@@ -107,10 +99,24 @@ func idOf(src source.Source, arg string) string {
 	return arg
 }
 
-// change is the write path of every write command: it makes the change through the write layer and then
-// asks a running serve of the project to show it at once. It reads every task id of c as src reads it.
-func change(src source.Source, c write.Change) (write.Result, error) {
+// detected returns the roadmap source detect finds; when there is none it prints why and ok is false.
+func detected(detect func() (source.Source, error), stderr io.Writer) (src source.Source, ok bool) {
+	src, err := detect()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return nil, false
+	}
+	return src, true
+}
+
+// change is the write path of every write command: it makes the change through the write layer and then asks
+// a running serve of the project to show it at once. It reads every task id of c as src reads it. When the
+// write fails it prints why, one problem per line, and ok is false.
+func change(src source.Source, c write.Change, stderr io.Writer) (res write.Result, ok bool) {
 	ids := func(list []string) []string {
+		if list == nil {
+			return nil
+		}
 		out := make([]string, len(list))
 		for k, id := range list {
 			out[k] = idOf(src, id)
@@ -124,23 +130,25 @@ func change(src source.Source, c write.Change) (write.Result, error) {
 		p := idOf(src, *c.PartOf)
 		c.PartOf = &p
 	}
-	if c.Needs != nil {
-		c.Needs = ids(c.Needs)
-	}
-	if c.After != nil {
-		c.After = ids(c.After)
-	}
-	if c.RemoveNeeds != nil {
-		c.RemoveNeeds = ids(c.RemoveNeeds)
-	}
-	if c.RemoveAfter != nil {
-		c.RemoveAfter = ids(c.RemoveAfter)
-	}
+	c.Needs, c.After, c.RemoveNeeds, c.RemoveAfter = ids(c.Needs), ids(c.After), ids(c.RemoveNeeds), ids(c.RemoveAfter)
 	res, err := write.Do(src, c)
-	if err == nil {
-		server.Reload(src.Key())
+	if refused, isRefused := errors.AsType[*write.Refused](err); isRefused {
+		printLines(stderr, refused.Problems)
+		return write.Result{}, false
 	}
-	return res, err
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return write.Result{}, false
+	}
+	server.Reload(src.Key())
+	return res, true
+}
+
+// printLines prints lines, one each.
+func printLines(w io.Writer, lines []string) {
+	for _, l := range lines {
+		fmt.Fprintln(w, l)
+	}
 }
 
 // printJSON prints v as one line of JSON, with "&", "<" and ">" as they are.

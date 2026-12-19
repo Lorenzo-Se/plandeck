@@ -45,9 +45,8 @@ func runShow(args []string, detect func() (source.Source, error), stdout, stderr
 	if !ok {
 		return 2
 	}
-	src, err := detect()
-	if err != nil {
-		fmt.Fprintln(stderr, err)
+	src, ok := detected(detect, stderr)
+	if !ok {
 		return 1
 	}
 	// A roadmap with problems still shows its tasks: show is how an agent looks at what it has to fix.
@@ -55,17 +54,13 @@ func runShow(args []string, detect func() (source.Source, error), stdout, stderr
 	id = idOf(src, id)
 	s, ok := show(r, id)
 	if !ok {
-		for _, p := range problems {
-			fmt.Fprintln(stderr, p)
-		}
+		printLines(stderr, problems)
 		fmt.Fprintf(stderr, "unknown task %q\n", id)
 		return 1
 	}
 	if len(problems) > 0 {
 		fmt.Fprintln(stderr, "warning: the roadmap has problems:")
-		for _, p := range problems {
-			fmt.Fprintln(stderr, p)
-		}
+		printLines(stderr, problems)
 	}
 	if *asJSON {
 		return printJSON(stdout, s)

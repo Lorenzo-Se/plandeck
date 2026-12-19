@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -143,9 +142,8 @@ func runTask(cmd string, args []string, cwd string, detect func() (source.Source
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
-	src, err := detect()
-	if err != nil {
-		fmt.Fprintln(stderr, err)
+	src, ok := detected(detect, stderr)
+	if !ok {
 		return 1
 	}
 	// The issue source numbers new tasks itself (the host does); the TOML source needs an id.
@@ -160,15 +158,8 @@ func runTask(cmd string, args []string, cwd string, detect func() (source.Source
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
-	res, err := change(src, c)
-	if refused, ok := errors.AsType[*write.Refused](err); ok {
-		for _, p := range refused.Problems {
-			fmt.Fprintln(stderr, p)
-		}
-		return 1
-	}
-	if err != nil {
-		fmt.Fprintln(stderr, err)
+	res, ok := change(src, c, stderr)
+	if !ok {
 		return 1
 	}
 	if *f.asJSON {
