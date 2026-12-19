@@ -91,7 +91,7 @@ func TestIssueSourceDrift(t *testing.T) {
 		issue(44, "Release", false, "running"),
 	)
 	want := []string{
-		"#44 is running in main, but no Claude Code session is active there or in a worktree without its own roadmap",
+		"#44 is running in main, but no Claude Code session is active there or in a worktree without a task of its own",
 		"#42 is running in 42-login, but no Claude Code session is active there",
 		"A Claude Code session works in 43-docs, but no task is running there",
 	}
