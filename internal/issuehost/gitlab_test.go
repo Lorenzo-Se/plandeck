@@ -120,6 +120,45 @@ func TestGitLabLookupDuplicateIsDropped(t *testing.T) {
 	}
 }
 
+// noDuplicateField is how an instance older than GitLab 17.8 answers a query for duplicatedToWorkItemUrl.
+// Hand-made from GitLab's wording for an unknown field, as in gqlerror.json.
+var noDuplicateField = reply{body: `{"errors":[{"message":"Field 'duplicatedToWorkItemUrl' doesn't exist on type 'WorkItem'"}]}`,
+	code: 1, stderr: "glab: Field 'duplicatedToWorkItemUrl' doesn't exist on type 'WorkItem'\n"}
+
+// An instance without duplicatedToWorkItemUrl (before GitLab 17.8) is read without it: the first query is asked
+// again without the field, and every later one of the command leaves it out at once.
+func TestGitLabIssuesOnAnInstanceWithoutDuplicates(t *testing.T) {
+	gl, rec := gitlab(t, "gitlab-org/cli",
+		noDuplicateField, reply{file: "open-page1.json"}, reply{file: "open-page2.json"}, reply{file: "closed.json"})
+	issues, err := gl.Issues(longAgo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := numbers(issues); !reflect.DeepEqual(got, []int{249, 310, 405, 443, 624, 7957, 7999}) {
+		t.Fatalf("numbers %v", got)
+	}
+	if done := byNumber(issues, 310); done.State != Closed || done.Reason != "" {
+		t.Fatalf("#310 = %+v", done)
+	}
+	for k, c := range rec.calls {
+		if asks := strings.Contains(arg(c, "query"), "duplicatedToWorkItemUrl"); asks != (k == 0) {
+			t.Fatalf("call %d asks for duplicatedToWorkItemUrl: %v", k, asks)
+		}
+	}
+}
+
+// Without duplicates, wontfix still marks a closed issue as Dropped.
+func TestGitLabLookupOnAnInstanceWithoutDuplicates(t *testing.T) {
+	gl, _ := gitlab(t, "gitlab-org/gitlab", noDuplicateField, reply{file: "lookup.json"})
+	issues, err := gl.Lookup([]int{629994, 649817, 649865})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dropped := byNumber(issues, 629994); dropped.State != Dropped || dropped.Reason != "wontfix" {
+		t.Fatalf("#629994 = %+v", dropped)
+	}
+}
+
 func TestGitLabEpicParentIsOutside(t *testing.T) {
 	gl, _ := gitlab(t, "gitlab-org/cli", reply{file: "open-page1.json"}, reply{file: "open-page2.json"}, reply{file: "closed.json"})
 	issues, err := gl.Issues(longAgo)

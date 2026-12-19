@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Lorenzo-Se/plandeck/internal/labels"
@@ -24,6 +25,9 @@ type GitLab struct {
 	// types are the project's work item types, read once (workItemTypes); typesErr says why they could not be.
 	types    *glTypes
 	typesErr error
+	// noDuplicates is set once the instance turned out to predate duplicatedToWorkItemUrl (GitLab 17.8): later
+	// queries leave the field out, and no closed item counts as a duplicate.
+	noDuplicates atomic.Bool
 }
 
 // NewGitLab returns the GitLab host of the project path ("group/sub/project") on host; run runs glab.
@@ -31,7 +35,10 @@ func NewGitLab(host, path string, run Runner) *GitLab {
 	return &GitLab{host: host, path: path, run: run}
 }
 
-const workItemFields = `iid title webUrl state closedAt duplicatedToWorkItemUrl widgets{type ` +
+// glDuplicateField is the work item field that names what an item was closed as a duplicate of.
+const glDuplicateField = "duplicatedToWorkItemUrl"
+
+const workItemFields = `iid title webUrl state closedAt ` + glDuplicateField + ` widgets{type ` +
 	`... on WorkItemWidgetDescription{description} ` +
 	`... on WorkItemWidgetLabels{labels(first:100){nodes{title}}} ` +
 	`... on WorkItemWidgetHierarchy{parent{iid workItemType{name} namespace{fullPath}}}}`
@@ -52,7 +59,8 @@ type glWorkItem struct {
 	WebURL   string     `json:"webUrl"`
 	State    string     `json:"state"`
 	ClosedAt *time.Time `json:"closedAt"`
-	// DuplicatedTo is the URL of the work item this one was closed as a duplicate of (GitLab 17.8 and later).
+	// DuplicatedTo is the URL of the work item this one was closed as a duplicate of; GitLab before 17.8 has
+	// no such field and is asked without it (GitLab.query).
 	DuplicatedTo *string `json:"duplicatedToWorkItemUrl"`
 	// Widgets holds every widget type; those the query selects no fields of are only {"type": ...}.
 	Widgets []struct {
@@ -226,10 +234,20 @@ func (g *GitLab) issues(resp *glResponse) ([]Issue, error) {
 	return issues, nil
 }
 
-// query runs one GraphQL work item query against the project.
+// query runs one GraphQL work item query against the project. On an instance that does not know
+// glDuplicateField it runs the query again without it, and leaves it out of every later query.
 func (g *GitLab) query(query string, vars ...string) (*glResponse, error) {
+	if g.noDuplicates.Load() {
+		query = strings.Replace(query, " "+glDuplicateField, "", 1)
+	}
 	var resp glResponse
-	if err := g.call(query, &resp.Data.Project, vars...); err != nil {
+	err := g.call(query, &resp.Data.Project, vars...)
+	if ge, ok := errors.AsType[*glError](err); ok && !g.noDuplicates.Load() &&
+		strings.Contains(ge.message, "'"+glDuplicateField+"' doesn't exist") {
+		g.noDuplicates.Store(true)
+		return g.query(query, vars...)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return &resp, nil
