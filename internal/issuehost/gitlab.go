@@ -19,6 +19,9 @@ import (
 type GitLab struct {
 	host, path string
 	run        Runner
+	// types are the project's work item types, read once (workItemTypes); typesErr says why they could not be.
+	types    *glTypes
+	typesErr error
 }
 
 // NewGitLab returns the GitLab host of the project path ("group/sub/project") on host; run runs glab.
@@ -218,35 +221,66 @@ func (g *GitLab) issues(resp *glResponse) ([]Issue, error) {
 	return issues, nil
 }
 
-// query runs one GraphQL query against the project and returns its answer when it holds the project.
+// query runs one GraphQL work item query against the project.
 func (g *GitLab) query(query string, vars ...string) (*glResponse, error) {
+	var resp glResponse
+	if err := g.call(query, &resp.Data.Project, vars...); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// graphQLError is a query the GitLab instance answered with errors, as an older instance does for a field
+// it does not know.
+type graphQLError struct {
+	message string
+}
+
+func (e *graphQLError) Error() string { return "glab api graphql failed: " + e.message }
+
+// call runs one GraphQL query against the project and decodes the project of its answer into project. The
+// query must ask for currentUser and for project(fullPath:$path).
+func (g *GitLab) call(query string, project any, vars ...string) error {
 	args := append([]string{"api", "graphql", "--hostname", g.host, "-f", "query=" + query, "-f", "path=" + g.path}, vars...)
 	out, err := g.run("glab", args...)
 	if errors.Is(err, exec.ErrNotFound) {
-		return nil, fmt.Errorf("glab not installed: install the GitLab CLI from https://gitlab.com/gitlab-org/cli and run %s", g.login())
+		return fmt.Errorf("glab not installed: install the GitLab CLI from https://gitlab.com/gitlab-org/cli and run %s", g.login())
 	}
 	// glab exits 1 on GraphQL errors but still prints the answer, which names them.
-	var resp glResponse
+	var resp struct {
+		Data struct {
+			CurrentUser *struct {
+				Username string `json:"username"`
+			} `json:"currentUser"`
+			Project json.RawMessage `json:"project"`
+		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
 	jerr := json.Unmarshal(out, &resp)
 	if err != nil && (jerr != nil || len(resp.Errors) == 0) {
 		if ee, ok := errors.AsType[*ExitError](err); ok {
-			return nil, fmt.Errorf("glab api graphql failed: %s", glabMessage(ee.Stderr))
+			return fmt.Errorf("glab api graphql failed: %s", glabMessage(ee.Stderr))
 		}
-		return nil, fmt.Errorf("glab api graphql failed: %w", err)
+		return fmt.Errorf("glab api graphql failed: %w", err)
 	}
 	if jerr != nil {
-		return nil, fmt.Errorf("glab api graphql: unexpected answer: %w", jerr)
+		return fmt.Errorf("glab api graphql: unexpected answer: %w", jerr)
 	}
 	if len(resp.Errors) > 0 {
-		return nil, fmt.Errorf("glab api graphql failed: %s", resp.Errors[0].Message)
+		return &graphQLError{resp.Errors[0].Message}
 	}
 	if resp.Data.CurrentUser == nil {
-		return nil, fmt.Errorf("glab not logged in to %s: run %s", g.host, g.login())
+		return fmt.Errorf("glab not logged in to %s: run %s", g.host, g.login())
 	}
-	if resp.Data.Project == nil {
-		return nil, fmt.Errorf("GitLab project %s/%s not found, or glab has no access to it", g.host, g.path)
+	if len(resp.Data.Project) == 0 || string(resp.Data.Project) == "null" {
+		return fmt.Errorf("GitLab project %s/%s not found, or glab has no access to it", g.host, g.path)
 	}
-	return &resp, nil
+	if err := json.Unmarshal(resp.Data.Project, project); err != nil {
+		return fmt.Errorf("glab api graphql: unexpected answer: %w", err)
+	}
+	return nil
 }
 
 // login is the command that logs glab in to the host.
