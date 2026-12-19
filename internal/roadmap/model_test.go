@@ -172,3 +172,17 @@ func TestBuildParentsAndOutsideParent(t *testing.T) {
 		t.Fatalf("json %s", data)
 	}
 }
+
+// The web view shows the done comment in the task detail.
+func TestBuildDoneComment(t *testing.T) {
+	done := task("A", Done, nil, nil)
+	done.Comment = "works"
+	m := Build(one(done, task("B", Open, nil, nil)))
+	v := byID(m)
+	if data, _ := json.Marshal(v["A"]); !strings.Contains(string(data), `"comment":"works"`) {
+		t.Fatalf("json %s", data)
+	}
+	if data, _ := json.Marshal(v["B"]); strings.Contains(string(data), "comment") {
+		t.Fatalf("json %s", data)
+	}
+}
