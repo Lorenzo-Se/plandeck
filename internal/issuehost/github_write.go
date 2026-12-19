@@ -226,6 +226,29 @@ func (g *GitHub) AddLabels(n int, labels []string) error {
 		nil, append([]string{"-f", "issue=" + nd.issues[n].ID}, idVars("labels", ids)...)...)
 }
 
+func (g *GitHub) EnsureLabels(labels []string) ([]string, error) {
+	nd, err := g.resolve(nil, labels)
+	if err != nil {
+		return nil, err
+	}
+	missing := missingLabels(nd.labels, labels)
+	if _, err := g.labelIDs(nd, missing); err != nil {
+		return nil, err
+	}
+	return missing, nil
+}
+
+// missingLabels returns those of labels that ids, label name -> id, holds no id for.
+func missingLabels(ids map[string]string, labels []string) []string {
+	var missing []string
+	for _, l := range labels {
+		if ids[l] == "" {
+			missing = append(missing, l)
+		}
+	}
+	return missing
+}
+
 func (g *GitHub) RemoveLabels(n int, labels []string) error {
 	nd, err := g.resolve([]int{n}, labels)
 	if err != nil {

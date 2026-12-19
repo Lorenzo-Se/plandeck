@@ -39,6 +39,20 @@ func (s *Issues) Begin() (write.Tx, error) {
 	return &issuesTx{host: w, list: issues, issues: byNumber, r: r, problems: problems}, nil
 }
 
+// setupLabels are the labels a repository needs before it holds a roadmap: running marks a running task, and
+// wontfix a Dropped one where the host has no close reason (GitLab).
+var setupLabels = []string{running, "wontfix"}
+
+// Setup prepares the repository to hold the roadmap: it creates the labels running and wontfix where they
+// are missing and returns those it created. Other labels are created when a write first needs them.
+func (s *Issues) Setup() (created []string, err error) {
+	w, ok := s.host.(issuehost.Writer)
+	if !ok {
+		return nil, errors.New("plandeck cannot change the issues of this host yet")
+	}
+	return w.EnsureLabels(setupLabels)
+}
+
 type issuesTx struct {
 	host     issuehost.Writer
 	list     []issuehost.Issue       // as read by Begin, ordered by number

@@ -172,6 +172,22 @@ func (f *Fake) AddLabels(n int, labels []string) error {
 	})
 }
 
+func (f *Fake) EnsureLabels(labels []string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	var created []string
+	for _, l := range labels {
+		if !f.labels[l] {
+			created = append(created, l)
+		}
+	}
+	f.createLabels(labels)
+	return created, nil
+}
+
 func (f *Fake) RemoveLabels(n int, labels []string) error {
 	return f.change(n, func(i *Issue) string {
 		i.Labels = slices.DeleteFunc(i.Labels, func(l string) bool { return slices.Contains(labels, l) })

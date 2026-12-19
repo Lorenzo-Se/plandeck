@@ -365,3 +365,21 @@ func mustRead(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+// EnsureLabels creates only the labels the project and its groups lack, and reports them.
+func TestGitLabEnsureLabels(t *testing.T) {
+	// Hand-made in the shape of the recorded resolve.json: "running" exists in a group, "wontfix" nowhere.
+	resolved := `{"data":{"currentUser":{"username":"plandeck-test"},"project":{"fullPath":"acme/garden",` +
+		`"l0":{"nodes":[{"id":"gid://gitlab/GroupLabel/1","title":"running"}]},"l1":{"nodes":[]}}}}`
+	gl, rec := gitlab(t, "acme/garden", reply{body: resolved}, reply{body: glCreatedLabel})
+	created, err := gl.EnsureLabels([]string{"running", "wontfix"})
+	if err != nil || len(created) != 1 || created[0] != "wontfix" {
+		t.Fatalf("got %q %v", created, err)
+	}
+	if len(rec.calls) != 2 || strings.Contains(arg(rec.calls[0], "query"), "workItems") {
+		t.Fatalf("calls %q", rec.calls)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[1], "labelCreate")); got != `{"color":"#ededed","projectPath":"acme/garden","title":"wontfix"}` {
+		t.Fatalf("labelCreate %s", got)
+	}
+}

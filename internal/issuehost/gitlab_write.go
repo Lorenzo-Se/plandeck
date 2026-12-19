@@ -613,6 +613,18 @@ func (g *GitLab) AddLabels(n int, labels []string) error {
 	return g.update(nd.items[n].ID, map[string]any{"labelsWidget": labelChange(ids, nil)})
 }
 
+func (g *GitLab) EnsureLabels(labels []string) ([]string, error) {
+	nd, err := g.resolve(nil, labels)
+	if err != nil {
+		return nil, err
+	}
+	missing := missingLabels(nd.labels, labels)
+	if _, err := g.labelIDs(nd, missing); err != nil {
+		return nil, err
+	}
+	return missing, nil
+}
+
 func (g *GitLab) RemoveLabels(n int, labels []string) error {
 	nd, err := g.resolve([]int{n}, nil)
 	if err != nil {
