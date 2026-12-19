@@ -17,7 +17,7 @@ func open(id string) roadmap.TaskView {
 
 func TestNotices(t *testing.T) {
 	main := func(n int) Worktree { return Worktree{Label: "main", Base: true, Kind: Pool, Sessions: n} }
-	const poolTail = ", but no Claude Code session is active there or in a worktree without its own roadmap"
+	const poolTail = ", but no Claude Code session is active there or in a worktree without a task of its own"
 	cases := []struct {
 		name   string
 		tasks  []roadmap.TaskView

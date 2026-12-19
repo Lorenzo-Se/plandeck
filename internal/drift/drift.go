@@ -13,7 +13,7 @@ import (
 type Kind int
 
 const (
-	Pool    Kind = iota // the base, or a worktree without its own roadmap: shares the base's running tasks
+	Pool    Kind = iota // the base, or a worktree without a task of its own (no roadmap of its own, no branch naming a task): shares the base's running tasks
 	Own                 // works on tasks of its own (its roadmap is merged into the view, or its branch names a task): checked against those of them that run
 	Ignored             // has its own roadmap, but it is excluded or left out: not checked
 )
@@ -65,7 +65,7 @@ func Notices(tasks []roadmap.TaskView, runsIn map[string][]string, worktrees []W
 
 	var notices []string
 	if len(baseTasks) > 0 && poolSessions == 0 {
-		notices = append(notices, runningText(baseTasks, base)+", but no Claude Code session is active there or in a worktree without its own roadmap")
+		notices = append(notices, runningText(baseTasks, base)+", but no Claude Code session is active there or in a worktree without a task of its own")
 	}
 	for _, w := range worktrees {
 		switch {
