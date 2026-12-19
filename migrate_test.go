@@ -108,6 +108,28 @@ func TestMigrateApplyCreatesTheIssuesAndRemovesTheFile(t *testing.T) {
 	runOK(t, h, dir, "", "check")
 }
 
+// The comment of a done --comment moves along: it is posted on the issue before the issue is closed.
+func TestMigratePostsTheDoneComment(t *testing.T) {
+	dir, h := migrating(t, "[[group]]\nname = \"A\"\n\n[[group.task]]\nid = \"A.1\"\ntitle = \"Sign-up\"\nstatus = \"done\"\ncomment = \"works with e-mail\"\n")
+	f := h.byRepo["acme/garden"]
+	out, errOut, code := runEnv(h.env(), dir, "migrate")
+	want := "Would create 1 issues in github.com/acme/garden, then remove docs/roadmap.toml:\n" +
+		"A.1  Sign-up  [group A; done: created, commented and closed]\n" +
+		"Nothing changed: plandeck migrate --apply does it.\n"
+	if out != want || errOut != "" || code != 0 {
+		t.Fatalf("dry run: got %q %q %d", out, errOut, code)
+	}
+	if _, errOut, code := runEnv(h.env(), dir, "migrate", "--apply"); code != 0 {
+		t.Fatalf("apply: got %q %d", errOut, code)
+	}
+	wrote(t, f,
+		`create label "group:A"`,
+		`create #1 "Sign-up" labels "group:A"`,
+		`comment #1 "works with e-mail"`,
+		`close #1 as done`,
+	)
+}
+
 // deepTree is a roadmap whose Parents go three levels deep (T.4 under T.3 under T.2 under T.1), and T.1 has
 // three children.
 const deepTree = `[[group]]

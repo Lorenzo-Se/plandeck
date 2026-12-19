@@ -75,7 +75,8 @@ func unstorable(rules issuehost.ParentRules, ids []string, byID map[string]Migra
 }
 
 // Migrate creates the issues of m in its order, each with its labels and its Parent; Dependencies on an issue
-// created later are added once it has its number, and done tasks are closed last. created is told each
+// created later are added once it has its number, and done tasks are closed last, after a task's comment (of
+// done --comment) is posted on its issue. created is told each
 // task's new number as soon as its issue exists, so that a failure part of the way leaves a record of what
 // was created. It refuses, creating nothing, while m has a Parent the host cannot store.
 func (s *Issues) Migrate(m Migration, created func(id string, n int)) error {
@@ -131,6 +132,12 @@ func (s *Issues) Migrate(m Migration, created func(id string, n int)) error {
 		}
 	}
 	for _, t := range m.Order {
+		// The comment comes first, as in done: GitHub drops the comment of a close on a closed issue.
+		if t.Comment != "" {
+			if err := s.host.Comment(numbers[t.ID], t.Comment); err != nil {
+				return err
+			}
+		}
 		if t.Status == roadmap.Done {
 			if err := s.host.Close(numbers[t.ID], issuehost.Closed); err != nil {
 				return err

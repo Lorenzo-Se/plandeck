@@ -137,11 +137,16 @@ func traits(t source.MigratedTask) []string {
 	if t.Group != "" {
 		out = append(out, "group "+t.Group)
 	}
-	switch t.Status {
-	case roadmap.Running:
+	switch {
+	case t.Status == roadmap.Running:
 		out = append(out, "running")
-	case roadmap.Done:
+	case t.Status == roadmap.Done && t.Comment != "":
+		out = append(out, "done: created, commented and closed")
+	case t.Status == roadmap.Done:
 		out = append(out, "done: created and closed")
+	}
+	if t.Status != roadmap.Done && t.Comment != "" {
+		out = append(out, "comment posted")
 	}
 	if len(t.Needs) > 0 {
 		out = append(out, "needs "+strings.Join(t.Needs, ", "))
