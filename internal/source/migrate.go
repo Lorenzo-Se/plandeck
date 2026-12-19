@@ -2,6 +2,7 @@ package source
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/Lorenzo-Se/plandeck/internal/issuehost"
 	"github.com/Lorenzo-Se/plandeck/internal/roadmap"
@@ -27,8 +28,13 @@ type MigratedTask struct {
 // PlanMigration plans the move of r, a roadmap that passed Check, to the issues of s, checking its Parents
 // against the host's parent rules (ADR-0006). It changes nothing.
 func (s *Issues) PlanMigration(r roadmap.Roadmap) (Migration, error) {
-	if _, ok := s.host.(issuehost.Writer); !ok {
+	w, ok := s.host.(issuehost.Writer)
+	if !ok {
 		return Migration{}, errors.New("plandeck cannot change the issues of this host yet")
+	}
+	rules, err := w.ParentRules()
+	if err != nil {
+		return Migration{}, err
 	}
 	var m Migration
 	byID := map[string]MigratedTask{}
@@ -55,7 +61,44 @@ func (s *Issues) PlanMigration(r roadmap.Roadmap) (Migration, error) {
 	for _, id := range file {
 		place(id)
 	}
+	m.Unstorable = unstorable(rules, file, byID)
 	return m, nil
+}
+
+// unstorable returns the Parents of the tasks (ids in file order) that rules do not allow, one line each: a
+// Parent with too many children, then the tasks too deep below the top of their tree (level 0).
+func unstorable(rules issuehost.ParentRules, ids []string, byID map[string]MigratedTask) []string {
+	var lines []string
+	children := map[string]int{}
+	for _, id := range ids {
+		if p := byID[id].PartOf; p != "" {
+			children[p]++
+		}
+	}
+	if rules.Children > 0 {
+		for _, id := range ids {
+			if children[id] > rules.Children {
+				lines = append(lines, fmt.Sprintf("%s allows %d children per Parent: %s has %d", rules.Host, rules.Children, id, children[id]))
+			}
+		}
+	}
+	if rules.Levels > 0 {
+		for _, id := range ids {
+			level := 0
+			for p := byID[id].PartOf; p != ""; p = byID[p].PartOf {
+				level++
+			}
+			switch {
+			case level <= rules.Levels:
+			case rules.Levels == 1:
+				parent := byID[id].PartOf
+				lines = append(lines, fmt.Sprintf("%s allows one level: %s is part of %s, which is part of %s", rules.Host, id, parent, byID[parent].PartOf))
+			default:
+				lines = append(lines, fmt.Sprintf("%s allows %d levels: %s would be at level %d", rules.Host, rules.Levels, id, level))
+			}
+		}
+	}
+	return lines
 }
 
 // Migrate creates the issues of m in its order, each with its labels and its Parent; Dependencies on an issue

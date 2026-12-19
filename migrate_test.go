@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Lorenzo-Se/plandeck/internal/issuehost"
 )
 
 // toMigrate is a TOML roadmap to move to issues: A.2 is part of A.3, which comes after it in the file, and
@@ -102,4 +104,87 @@ func TestMigrateApplyCreatesTheIssuesAndRemovesTheFile(t *testing.T) {
 	}
 	runOK(t, h, dir, "#2  Accounts done right\n#4  Harvest posts\n", "next")
 	runOK(t, h, dir, "", "check")
+}
+
+// deepTree is a roadmap whose Parents go three levels deep (T.4 under T.3 under T.2 under T.1), and T.1 has
+// three children.
+const deepTree = `[[group]]
+name = "Tree"
+
+[[group.task]]
+id = "T.1"
+title = "Top"
+status = "open"
+
+[[group.task]]
+id = "T.2"
+title = "Level one"
+status = "open"
+part_of = "T.1"
+
+[[group.task]]
+id = "T.3"
+title = "Level two"
+status = "open"
+part_of = "T.2"
+
+[[group.task]]
+id = "T.4"
+title = "Level three"
+status = "open"
+part_of = "T.3"
+
+[[group.task]]
+id = "T.5"
+title = "Second child"
+status = "open"
+part_of = "T.1"
+
+[[group.task]]
+id = "T.6"
+title = "Third child"
+status = "open"
+part_of = "T.1"
+`
+
+const deepTreePlan = "Would create 6 issues in github.com/acme/garden, then remove docs/roadmap.toml:\n" +
+	"T.1  Top  [group Tree]\n" +
+	"T.2  Level one  [group Tree; part of T.1]\n" +
+	"T.3  Level two  [group Tree; part of T.2]\n" +
+	"T.4  Level three  [group Tree; part of T.3]\n" +
+	"T.5  Second child  [group Tree; part of T.1]\n" +
+	"T.6  Third child  [group Tree; part of T.1]\n"
+
+// migrateRefused runs migrate with and without --apply on a roadmap whose Parents the host with rules cannot
+// store: both list problems on stderr and exit 1, and nothing changes.
+func migrateRefused(t *testing.T, rules issuehost.ParentRules, problems string) {
+	t.Helper()
+	dir, h := migrating(t, deepTree)
+	f := h.byRepo["acme/garden"]
+	f.SetRules(rules)
+	out, errOut, code := runEnv(h.env(), dir, "migrate")
+	want := deepTreePlan + "Nothing changed: plandeck migrate --apply refuses while a Parent cannot be stored.\n"
+	if out != want || errOut != problems || code != 1 {
+		t.Fatalf("dry run: got %q %q %d", out, errOut, code)
+	}
+	out, errOut, code = runEnv(h.env(), dir, "migrate", "--apply")
+	if out != "" || errOut != problems || code != 1 {
+		t.Fatalf("apply: got %q %q %d", out, errOut, code)
+	}
+	wrote(t, f)
+	if roadmapOf(t, dir) != deepTree {
+		t.Fatal("docs/roadmap.toml changed")
+	}
+}
+
+func TestMigrateRefusesParentsBeyondGitLabsOneLevel(t *testing.T) {
+	migrateRefused(t, issuehost.ParentRules{Host: "GitLab", Levels: 1},
+		"GitLab allows one level: T.3 is part of T.2, which is part of T.1\n"+
+			"GitLab allows one level: T.4 is part of T.3, which is part of T.2\n")
+}
+
+func TestMigrateRefusesParentsBeyondTheLevelsAndChildrenTheHostAllows(t *testing.T) {
+	migrateRefused(t, issuehost.ParentRules{Host: "GitHub", Levels: 2, Children: 2},
+		"GitHub allows 2 children per Parent: T.1 has 3\n"+
+			"GitHub allows 2 levels: T.4 would be at level 3\n")
 }

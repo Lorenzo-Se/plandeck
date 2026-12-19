@@ -56,8 +56,21 @@ func runMigrate(args []string, cwd string, choice source.Choice, env source.Env,
 		for _, t := range m.Order {
 			fmt.Fprintf(stdout, "%s  %s  [%s]\n", t.ID, t.Title, strings.Join(traits(t), "; "))
 		}
+		if len(m.Unstorable) > 0 {
+			fmt.Fprintln(stdout, "Nothing changed: plandeck migrate --apply refuses while a Parent cannot be stored.")
+			for _, p := range m.Unstorable {
+				fmt.Fprintln(stderr, p)
+			}
+			return 1
+		}
 		fmt.Fprintln(stdout, "Nothing changed: plandeck migrate --apply does it.")
 		return 0
+	}
+	if len(m.Unstorable) > 0 {
+		for _, p := range m.Unstorable {
+			fmt.Fprintln(stderr, p)
+		}
+		return 1
 	}
 	count := 0
 	err = issues.Migrate(m, func(id string, n int) {
