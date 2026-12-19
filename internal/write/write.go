@@ -39,8 +39,8 @@ type Change struct {
 	// add and edit. A nil field is left as it is by edit and empty (Group: Ungrouped) by add.
 	Title  *string
 	Group  *string // a Group that does not exist yet is created at the end
-	Note   *string // the task's body; "" removes it
-	PartOf *string // the id of the Parent; "" removes it
+	Body   *string // the task's body (the TOML source: its note); "" removes it
+	Parent *string // the id of the Parent; "" removes it
 
 	Needs, After             []string // add: the task's Dependencies; edit: Dependencies to add
 	RemoveNeeds, RemoveAfter []string // edit: Dependencies to remove
@@ -109,8 +109,8 @@ func Do(s Store, c Change) (Result, error) {
 	if blocking := blocking(c.ID, problems, tx.Problems(c, after)); len(blocking) > 0 {
 		return Result{}, &Refused{Problems: blocking}
 	}
-	if c.PartOf != nil && *c.PartOf != "" {
-		if err := tx.CheckParent(c.ID, *c.PartOf); err != nil {
+	if c.Parent != nil && *c.Parent != "" {
+		if err := tx.CheckParent(c.ID, *c.Parent); err != nil {
 			return Result{}, err
 		}
 	}

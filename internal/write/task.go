@@ -11,7 +11,7 @@ func add(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
 	if _, _, taken := r.Find(c.ID); taken {
 		return r, Result{}, Refuse("%s already exists", c.ID)
 	}
-	t := roadmap.Task{ID: c.ID, Status: roadmap.Open, PartOf: value(c.PartOf), Note: value(c.Note),
+	t := roadmap.Task{ID: c.ID, Status: roadmap.Open, Parent: value(c.Parent), Note: value(c.Body),
 		Title: value(c.Title), Needs: cloneIDs(c.Needs), After: cloneIDs(c.After)}
 	group := roadmap.Ungrouped
 	if c.Group != nil {
@@ -31,14 +31,14 @@ func edit(r roadmap.Roadmap, c Change, gi, ti int) (roadmap.Roadmap, Result, *Re
 	if c.Title != nil {
 		t.Title = *c.Title
 	}
-	if c.Note != nil {
-		t.Note = *c.Note
+	if c.Body != nil {
+		t.Note = *c.Body
 	}
-	if c.PartOf != nil {
-		if *c.PartOf == "" && t.PartOf == "" {
+	if c.Parent != nil {
+		if *c.Parent == "" && t.Parent == "" {
 			return r, Result{}, Refuse("%s has no parent", t.ID)
 		}
-		t.PartOf = *c.PartOf
+		t.Parent = *c.Parent
 	}
 	var refusal *Refused
 	if t.Needs, refusal = edges(t.ID, t.Needs, c.Needs, c.RemoveNeeds, "%s already needs %s", "%s does not need %s"); refusal != nil {

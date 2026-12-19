@@ -53,7 +53,7 @@ type Task struct {
 	Needs  []string `toml:"needs"`
 	After  []string `toml:"after"`
 	Note   string   `toml:"note"`
-	PartOf string   `toml:"part_of"` // id of the Parent, "" for none
+	Parent string   `toml:"part_of"` // id of the Parent, "" for none
 	// OutsideParent names a parent outside the project, which is no Parent and only shown, as
 	// "owner/repo#12" (ADR-0006). Only the issue source sets it.
 	OutsideParent string `toml:"-"`

@@ -150,12 +150,12 @@ func show(r roadmap.Roadmap, id string) (shown, bool) {
 		if slices.Contains(o.After, id) {
 			s.Before = append(s.Before, refOf(o.ID))
 		}
-		if o.PartOf == id {
+		if o.Parent == id {
 			s.Children = append(s.Children, refOf(o.ID))
 		}
 	}
-	if t.PartOf != "" {
-		p := refOf(t.PartOf)
+	if t.Parent != "" {
+		p := refOf(t.Parent)
 		s.Parent = &p
 	}
 	return s, true

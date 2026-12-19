@@ -120,8 +120,8 @@ func Build(r Roadmap) Model {
 	for i, t := range tasks {
 		status[t.ID] = t.Status
 		index[t.ID] = i
-		if t.PartOf != "" {
-			children[t.PartOf] = append(children[t.PartOf], t.ID)
+		if t.Parent != "" {
+			children[t.Parent] = append(children[t.Parent], t.ID)
 		}
 		for _, d := range t.Needs {
 			m.Edges = append(m.Edges, Edge{From: d, To: t.ID, Kind: "needs"})
@@ -159,7 +159,7 @@ func Build(r Roadmap) Model {
 	for _, t := range tasks {
 		v := TaskView{
 			ID: t.ID, Title: t.Title, Note: t.Note, Group: group[t.ID], Status: t.Status,
-			Parent:        t.PartOf,
+			Parent:        t.Parent,
 			OutsideParent: t.OutsideParent,
 			Children:      orEmpty(children[t.ID]),
 			Needs:         orEmpty(t.Needs),

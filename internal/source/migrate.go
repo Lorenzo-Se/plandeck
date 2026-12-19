@@ -49,8 +49,8 @@ func (s *Issues) PlanMigration(r roadmap.Roadmap) (Migration, error) {
 		}
 		placed[id] = true
 		t := byID[id]
-		if t.PartOf != "" {
-			place(t.PartOf)
+		if t.Parent != "" {
+			place(t.Parent)
 		}
 		m.Order = append(m.Order, t)
 	}
@@ -66,7 +66,7 @@ func (s *Issues) PlanMigration(r roadmap.Roadmap) (Migration, error) {
 func unstorable(rules issuehost.ParentRules, ids []string, byID map[string]MigratedTask) []string {
 	t := newParentTree()
 	for _, id := range ids {
-		if p := byID[id].PartOf; p != "" {
+		if p := byID[id].Parent; p != "" {
 			t.parent[id] = p
 			t.children[p]++
 		}
@@ -89,7 +89,7 @@ func (s *Issues) Migrate(m Migration, created func(id string, n int)) error {
 	}
 	later := map[int][]dep{} // issue number -> Dependencies added once all issues exist
 	for _, t := range m.Order {
-		d := issuehost.Draft{Title: t.Title, Body: t.Note, Parent: numbers[t.PartOf]}
+		d := issuehost.Draft{Title: t.Title, Body: t.Note, Parent: numbers[t.Parent]}
 		if t.Group != "" {
 			d.Labels = append(d.Labels, labels.Group(t.Group))
 		}

@@ -111,7 +111,7 @@ func index(r Roadmap) (map[string]placed, []string) {
 // same reports whether two versions of a task are equal, needs and after compared as sets.
 func same(a, b placed) bool {
 	return a.group == b.group && a.task.Status == b.task.Status && a.task.Title == b.task.Title &&
-		a.task.Note == b.task.Note && a.task.PartOf == b.task.PartOf && sameSet(a.task.Needs, b.task.Needs) && sameSet(a.task.After, b.task.After)
+		a.task.Note == b.task.Note && a.task.Parent == b.task.Parent && sameSet(a.task.Needs, b.task.Needs) && sameSet(a.task.After, b.task.After)
 }
 
 func sameSet(a, b []string) bool {
@@ -258,7 +258,7 @@ type fieldValue struct{ name, value string }
 
 // fieldsOf returns the fields a branch can change on its own, other than status and dependencies.
 func fieldsOf(p placed) []fieldValue {
-	return []fieldValue{{"title", p.task.Title}, {"note", p.task.Note}, {"group", p.group}, {"part_of", p.task.PartOf}}
+	return []fieldValue{{"title", p.task.Title}, {"note", p.task.Note}, {"group", p.group}, {"part_of", p.task.Parent}}
 }
 
 // depsOf returns needs and after as comparable values, each sorted.
@@ -350,7 +350,7 @@ func (r *run) setField(id, name, value, pred string) {
 	case "note":
 		t.Note = value
 	case "part_of":
-		t.PartOf = value
+		t.Parent = value
 	case "group":
 		if r.r.Groups[gi].Name == value {
 			return
@@ -445,8 +445,8 @@ func dropDangling(r *Roadmap) {
 			t := &r.Groups[gi].Tasks[ti]
 			t.Needs = slices.DeleteFunc(t.Needs, missing)
 			t.After = slices.DeleteFunc(t.After, missing)
-			if t.PartOf != "" && missing(t.PartOf) {
-				t.PartOf = ""
+			if t.Parent != "" && missing(t.Parent) {
+				t.Parent = ""
 			}
 		}
 	}

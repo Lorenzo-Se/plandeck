@@ -65,8 +65,8 @@ func (s *Issues) Begin(c write.Change) (write.Tx, error) {
 func named(c write.Change) []string {
 	ids := append([]string{c.ID}, c.Needs...)
 	ids = append(ids, c.After...)
-	if c.PartOf != nil {
-		ids = append(ids, *c.PartOf)
+	if c.Parent != nil {
+		ids = append(ids, *c.Parent)
 	}
 	return ids
 }
@@ -109,10 +109,10 @@ func (tx *issuesTx) Problems(c write.Change, after roadmap.Roadmap) []string {
 }
 
 func partOf(c write.Change) []string {
-	if c.PartOf == nil || *c.PartOf == "" {
+	if c.Parent == nil || *c.Parent == "" {
 		return nil
 	}
-	return []string{*c.PartOf}
+	return []string{*c.Parent}
 }
 
 // stored returns the issues as they will be once c is stored; a new issue has number 0.
@@ -140,8 +140,8 @@ func (tx *issuesTx) stored(c write.Change, after roadmap.Roadmap) []issuehost.Is
 		add, remove := tx.labelChange(c, after)
 		i.Labels = slices.DeleteFunc(i.Labels, func(l string) bool { return slices.Contains(remove, l) })
 		i.Labels = append(i.Labels, add...)
-		if c.PartOf != nil {
-			i.Parent, _ = number(*c.PartOf)
+		if c.Parent != nil {
+			i.Parent, _ = number(*c.Parent)
 			i.OutsideParent = ""
 		}
 	case write.Start:
@@ -161,14 +161,14 @@ func (tx *issuesTx) stored(c write.Change, after roadmap.Roadmap) []issuehost.Is
 
 // draft is the new issue of an add.
 func draft(c write.Change) issuehost.Draft {
-	d := issuehost.Draft{Title: deref(c.Title), Body: deref(c.Note)}
+	d := issuehost.Draft{Title: deref(c.Title), Body: deref(c.Body)}
 	if c.Group != nil && *c.Group != roadmap.Ungrouped {
 		d.Labels = append(d.Labels, labels.Group(*c.Group))
 	}
 	d.Labels = append(d.Labels, labels.Dependencies(labels.Needs, c.Needs)...)
 	d.Labels = append(d.Labels, labels.Dependencies(labels.After, c.After)...)
-	if c.PartOf != nil && *c.PartOf != "" {
-		d.Parent, _ = number(*c.PartOf)
+	if c.Parent != nil && *c.Parent != "" {
+		d.Parent, _ = number(*c.Parent)
 	}
 	return d
 }
@@ -232,7 +232,7 @@ func (tx *issuesTx) steps(n int, c write.Change, after roadmap.Roadmap) []step {
 	switch c.Op {
 	case write.Edit:
 		var steps []step
-		if p, _ := number(deref(c.PartOf)); c.PartOf != nil && p != tx.issues[n].Parent {
+		if p, _ := number(deref(c.Parent)); c.Parent != nil && p != tx.issues[n].Parent {
 			what := "removed its parent"
 			if p != 0 {
 				what = "set its parent to " + taskID(p)
@@ -246,8 +246,8 @@ func (tx *issuesTx) steps(n int, c write.Change, after roadmap.Roadmap) []step {
 		if len(add) > 0 {
 			steps = append(steps, labelStep("added", add, tx.host.AddLabels))
 		}
-		if c.Title != nil || c.Note != nil {
-			steps = append(steps, step{"changed its title or body", func() error { return tx.host.Edit(n, c.Title, c.Note) }})
+		if c.Title != nil || c.Body != nil {
+			steps = append(steps, step{"changed its title or body", func() error { return tx.host.Edit(n, c.Title, c.Body) }})
 		}
 		return steps
 	case write.Start:

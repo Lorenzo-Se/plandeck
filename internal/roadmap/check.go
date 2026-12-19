@@ -59,8 +59,8 @@ func Check(r Roadmap) []string {
 				}
 			}
 		}
-		if _, ok := byID[t.PartOf]; t.PartOf != "" && !ok {
-			add("%s: part_of unknown id %q", id, t.PartOf)
+		if _, ok := byID[t.Parent]; t.Parent != "" && !ok {
+			add("%s: part_of unknown id %q", id, t.Parent)
 		}
 		if t.Status == Running || t.Status == Done {
 			for _, dep := range t.Needs {
@@ -76,7 +76,7 @@ func Check(r Roadmap) []string {
 		add("cycle: %s", strings.Join(cycle, " -> "))
 	}
 	parent := func(id string) []string {
-		if p := byID[id].PartOf; p != "" {
+		if p := byID[id].Parent; p != "" {
 			return []string{p}
 		}
 		return nil

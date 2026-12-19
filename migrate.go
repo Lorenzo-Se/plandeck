@@ -52,7 +52,7 @@ func runMigrate(args []string, p source.Project, stdout, stderr io.Writer) int {
 	result := migration{Repository: issues.Key(), File: display, Issues: []migrated{}, Unstorable: append([]string{}, m.Unstorable...)}
 	for _, t := range m.Order {
 		result.Issues = append(result.Issues, migrated{ID: t.ID, Title: t.Title, Group: t.Group, Status: string(t.Status),
-			Needs: append([]string{}, t.Needs...), After: append([]string{}, t.After...), PartOf: t.PartOf})
+			Needs: append([]string{}, t.Needs...), After: append([]string{}, t.After...), Parent: t.Parent})
 	}
 	if !*apply {
 		if *asJSON {
@@ -127,7 +127,7 @@ type migrated struct {
 	Status string   `json:"status"`
 	Needs  []string `json:"needs"`
 	After  []string `json:"after"`
-	PartOf string   `json:"partOf,omitempty"`
+	Parent string   `json:"partOf,omitempty"`
 	Number int      `json:"number,omitempty"` // the new issue's number, once it is created
 }
 
@@ -149,8 +149,8 @@ func traits(t source.MigratedTask) []string {
 	if len(t.After) > 0 {
 		out = append(out, "after "+strings.Join(t.After, ", "))
 	}
-	if t.PartOf != "" {
-		out = append(out, "part of "+t.PartOf)
+	if t.Parent != "" {
+		out = append(out, "part of "+t.Parent)
 	}
 	return out
 }

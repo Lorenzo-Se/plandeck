@@ -44,7 +44,7 @@ func ptr(s string) *string { return &s }
 // Every add or edit that gives a task a Parent asks the source whether it can store it, and stops when not.
 func TestAParentTheSourceCannotStoreIsRefused(t *testing.T) {
 	s := newLimited()
-	_, err := Do(s, Change{Op: Edit, ID: "B", PartOf: ptr("A")})
+	_, err := Do(s, Change{Op: Edit, ID: "B", Parent: ptr("A")})
 	refused, ok := errors.AsType[*Refused](err)
 	if !ok || !reflect.DeepEqual(refused.Problems, []string{"the host allows one level: A already has a parent"}) {
 		t.Fatalf("got %v", err)
@@ -52,13 +52,13 @@ func TestAParentTheSourceCannotStoreIsRefused(t *testing.T) {
 	if len(s.committed) != 0 {
 		t.Fatalf("committed %v", s.committed)
 	}
-	if _, err := Do(s, Change{Op: Add, ID: "C", Title: ptr("c"), PartOf: ptr("A")}); err != nil {
+	if _, err := Do(s, Change{Op: Add, ID: "C", Title: ptr("c"), Parent: ptr("A")}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Do(s, Change{Op: Edit, ID: "A", Title: ptr("x")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Do(s, Change{Op: Edit, ID: "A", PartOf: ptr("")}); err == nil {
+	if _, err := Do(s, Change{Op: Edit, ID: "A", Parent: ptr("")}); err == nil {
 		t.Fatal("removing a missing parent: want a refusal")
 	}
 	if want := [][2]string{{"B", "A"}, {"C", "A"}}; !reflect.DeepEqual(s.asked, want) {

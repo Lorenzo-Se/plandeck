@@ -126,9 +126,9 @@ func change(src source.Source, c write.Change, stderr io.Writer) (res write.Resu
 	if c.ID != "" {
 		c.ID = idOf(src, c.ID)
 	}
-	if c.PartOf != nil && *c.PartOf != "" {
-		p := idOf(src, *c.PartOf)
-		c.PartOf = &p
+	if c.Parent != nil && *c.Parent != "" {
+		p := idOf(src, *c.Parent)
+		c.Parent = &p
 	}
 	c.Needs, c.After, c.RemoveNeeds, c.RemoveAfter = ids(c.Needs), ids(c.After), ids(c.RemoveNeeds), ids(c.RemoveAfter)
 	res, err := write.Do(src, c)

@@ -308,14 +308,14 @@ func TestMergeParent(t *testing.T) {
 		{Label: "b2", Fork: base, Tree: one(a, withParent(b, "a"), c)},
 		{Label: "b3", Fork: base, Tree: one(a, b, withParent(c, "b"))},
 	})
-	if got, _ := find(t, m.Roadmap, "b"); got.PartOf != "a" {
-		t.Fatalf("b part_of %q", got.PartOf)
+	if got, _ := find(t, m.Roadmap, "b"); got.Parent != "a" {
+		t.Fatalf("b part_of %q", got.Parent)
 	}
 	if want := []Origin{{Branch: "b2", Fields: []string{"part_of"}}}; !reflect.DeepEqual(m.Origins["b"], want) {
 		t.Fatalf("b origins %+v", m.Origins["b"])
 	}
-	if got, _ := find(t, m.Roadmap, "c"); got.PartOf != "" || len(m.Origins["c"]) != 0 {
-		t.Fatalf("c part_of %q, origins %+v", got.PartOf, m.Origins["c"])
+	if got, _ := find(t, m.Roadmap, "c"); got.Parent != "" || len(m.Origins["c"]) != 0 {
+		t.Fatalf("c part_of %q, origins %+v", got.Parent, m.Origins["c"])
 	}
 	notices(t, m, "c: b1 and b3 change part_of differently")
 }
@@ -325,7 +325,7 @@ func TestMergeParentDeletedInBase(t *testing.T) {
 	a, b := task("a", Open, nil, nil), task("b", Open, nil, nil)
 	fork := one(a, b)
 	m := Merge("main", one(b), []Branch{{Label: "b1", Fork: fork, Tree: one(a, withParent(b, "a"))}})
-	if got, _ := find(t, m.Roadmap, "b"); got.PartOf != "" || len(m.Notices) != 0 {
-		t.Fatalf("b part_of %q, notices %q", got.PartOf, m.Notices)
+	if got, _ := find(t, m.Roadmap, "b"); got.Parent != "" || len(m.Notices) != 0 {
+		t.Fatalf("b part_of %q, notices %q", got.Parent, m.Notices)
 	}
 }

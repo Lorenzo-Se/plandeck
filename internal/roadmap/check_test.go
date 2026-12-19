@@ -11,7 +11,7 @@ func task(id string, status Status, needs, after []string) Task {
 }
 
 func withParent(t Task, parent string) Task {
-	t.PartOf = parent
+	t.Parent = parent
 	return t
 }
 

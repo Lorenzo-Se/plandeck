@@ -210,10 +210,10 @@ func fromIssues(issues []issuehost.Issue, keepDropped bool) (roadmap.Roadmap, []
 			case loaded && parent.State == issuehost.Dropped:
 				problem("part of %s, which was closed as %s", taskID(i.Parent), parent.Reason)
 				if keepDropped && isOpen {
-					t.PartOf = taskID(i.Parent)
+					t.Parent = taskID(i.Parent)
 				}
 			case loaded || isOpen: // Load reads the Parents of open tasks; one that is not there is unknown
-				t.PartOf = taskID(i.Parent)
+				t.Parent = taskID(i.Parent)
 			}
 		}
 		t.OutsideParent = i.OutsideParent

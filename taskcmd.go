@@ -70,9 +70,9 @@ func newTaskFlags(fs *flag.FlagSet) *taskFlags {
 
 // change fills the fields of c the flags give.
 func (f *taskFlags) change(c *write.Change, cwd string) error {
-	c.Group, c.PartOf = f.group.ptr(), f.partOf.ptr()
-	if c.PartOf != nil && *c.PartOf == "none" {
-		c.PartOf = new(string)
+	c.Group, c.Parent = f.group.ptr(), f.partOf.ptr()
+	if c.Parent != nil && *c.Parent == "none" {
+		c.Parent = new(string)
 	}
 	c.Needs, c.After = f.needs, f.after
 	if f.bodyFile.set {
@@ -80,7 +80,7 @@ func (f *taskFlags) change(c *write.Change, cwd string) error {
 		if err != nil {
 			return err
 		}
-		c.Note = &body
+		c.Body = &body
 	}
 	return nil
 }
@@ -136,7 +136,7 @@ func runTask(cmd string, args []string, p source.Project, stdout, stderr io.Writ
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	if cmd == "edit" && c.Title == nil && c.Group == nil && c.Note == nil && c.PartOf == nil &&
+	if cmd == "edit" && c.Title == nil && c.Group == nil && c.Body == nil && c.Parent == nil &&
 		len(c.Needs)+len(c.After)+len(c.RemoveNeeds)+len(c.RemoveAfter) == 0 {
 		fmt.Fprintln(stderr, "plandeck edit: nothing to change")
 		fmt.Fprintln(stderr, usage)

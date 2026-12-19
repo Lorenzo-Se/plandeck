@@ -30,8 +30,8 @@ func editTask(text string, c write.Change, t roadmap.Task, group string) (string
 	}
 	nl := newline(text)
 	set("title", c.Title, quote)
-	set("part_of", c.PartOf, quote)
-	set("note", c.Note, func(s string) string { return noteLiteral(s, nl) })
+	set("part_of", c.Parent, quote)
+	set("note", c.Body, func(s string) string { return noteLiteral(s, nl) })
 	for _, e := range []struct {
 		key         string
 		add, remove []string
@@ -127,8 +127,8 @@ func taskLines(t roadmap.Task, nl string) string {
 	if len(t.After) > 0 {
 		line("after", quoteList(t.After))
 	}
-	if t.PartOf != "" {
-		line("part_of", quote(t.PartOf))
+	if t.Parent != "" {
+		line("part_of", quote(t.Parent))
 	}
 	if t.Note != "" {
 		line("note", noteLiteral(t.Note, nl))
