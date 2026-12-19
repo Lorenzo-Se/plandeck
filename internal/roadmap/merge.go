@@ -17,7 +17,7 @@ type Origin struct {
 	Branch string   `json:"branch"`
 	New    bool     `json:"new,omitempty"`
 	Status Status   `json:"status,omitempty"` // set when the branch changed the status
-	Fields []string `json:"fields"`           // changed among "title", "note", "group", "part_of", "needs", "after", in this order
+	Fields []string `json:"fields"`           // changed among "title", "note", "comment", "group", "part_of", "needs", "after", in this order
 }
 
 type Merged struct {
@@ -111,7 +111,7 @@ func index(r Roadmap) (map[string]placed, []string) {
 // same reports whether two versions of a task are equal, needs and after compared as sets.
 func same(a, b placed) bool {
 	return a.group == b.group && a.task.Status == b.task.Status && a.task.Title == b.task.Title &&
-		a.task.Note == b.task.Note && a.task.Parent == b.task.Parent && sameSet(a.task.Needs, b.task.Needs) && sameSet(a.task.After, b.task.After)
+		a.task.Note == b.task.Note && a.task.Comment == b.task.Comment && a.task.Parent == b.task.Parent && sameSet(a.task.Needs, b.task.Needs) && sameSet(a.task.After, b.task.After)
 }
 
 func sameSet(a, b []string) bool {
@@ -258,7 +258,8 @@ type fieldValue struct{ name, value string }
 
 // fieldsOf returns the fields a branch can change on its own, other than status and dependencies.
 func fieldsOf(p placed) []fieldValue {
-	return []fieldValue{{"title", p.task.Title}, {"note", p.task.Note}, {"group", p.group}, {"part_of", p.task.Parent}}
+	return []fieldValue{{"title", p.task.Title}, {"note", p.task.Note}, {"comment", p.task.Comment}, {"group", p.group},
+		{"part_of", p.task.Parent}}
 }
 
 // depsOf returns needs and after as comparable values, each sorted.
@@ -293,7 +294,8 @@ func (r *run) change(id, label string, f, t placed, strict bool) {
 		}
 	}
 	tv, fv, bv := fieldsOf(t), fieldsOf(f), fieldsOf(bt)
-	for i, name := range []string{"title", "note", "group", "part_of"} {
+	for i, tf := range tv {
+		name := tf.name
 		if tv[i].value == fv[i].value {
 			continue
 		}
@@ -340,7 +342,7 @@ func (r *run) change(id, label string, f, t placed, strict bool) {
 	}
 }
 
-// setField sets title, note, group or part_of of task id; a new group moves the task after pred there.
+// setField sets title, note, comment, group or part_of of task id; a new group moves the task after pred there.
 func (r *run) setField(id, name, value, pred string) {
 	gi, ti, _ := locate(r.r, id)
 	t := &r.r.Groups[gi].Tasks[ti]
@@ -349,6 +351,8 @@ func (r *run) setField(id, name, value, pred string) {
 		t.Title = value
 	case "note":
 		t.Note = value
+	case "comment":
+		t.Comment = value
 	case "part_of":
 		t.Parent = value
 	case "group":

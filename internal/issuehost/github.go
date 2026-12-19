@@ -78,7 +78,7 @@ func (g ghIssue) issue(repo string) Issue {
 		case "NOT_PLANNED":
 			i.State, i.Reason = Dropped, "not planned"
 		case "DUPLICATE":
-			i.State, i.Reason = Dropped, "a duplicate"
+			i.State, i.Reason = Dropped, DuplicateReason
 		}
 		if g.ClosedAt != nil {
 			i.ClosedAt = g.ClosedAt.UTC()

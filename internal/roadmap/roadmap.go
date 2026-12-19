@@ -75,6 +75,9 @@ type Task struct {
 	After  []string `toml:"after"`
 	Note   string   `toml:"note"`
 	Parent string   `toml:"part_of"` // id of the Parent, "" for none
+	// Comment is the text of the last done --comment. The TOML source stores it; reopen keeps it, and a
+	// later done with a comment replaces it. The issue source leaves it empty: its comments live on the issue.
+	Comment string `toml:"comment"`
 	// OutsideParent names a parent outside the project, which is no Parent and only shown, as
 	// "owner/repo#12" (ADR-0006). Only the issue source sets it.
 	OutsideParent string `toml:"-"`

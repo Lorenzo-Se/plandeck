@@ -4,4 +4,6 @@ In the issue source, `needs:#41`, `after:#52`, `group:<name>` and `running` are 
 
 ## Consequences
 
-- An issue closed as "not planned" (on GitLab: closed with the `wontfix` label) is Dropped, not done, so a dependency on it is reported instead of being taken as fulfilled.
+- An issue closed as not planned or as a duplicate (on GitLab: closed with `wontfix` or as a duplicate) is Dropped, not done, so a dependency on it is reported instead of being taken as fulfilled.
+
+_Amended 2026-12-19:_ closed as a duplicate counts as Dropped too, on both hosts: the duplicate's work is not done there, and a dependency on it should move to the issue it duplicates.

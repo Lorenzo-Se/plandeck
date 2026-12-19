@@ -16,6 +16,10 @@ const (
 	Dropped State = "dropped" // closed without being done
 )
 
+// DuplicateReason is the Reason of an issue the host closed as a duplicate of another, which is Dropped on
+// both hosts (ADR-0002).
+const DuplicateReason = "a duplicate"
+
 // Issue is one issue of the host. Pull requests are never issues.
 type Issue struct {
 	Number   int

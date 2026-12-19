@@ -1,4 +1,4 @@
-import { FileText, GitBranch, X } from "lucide-react"
+import { FileText, GitBranch, MessageSquare, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { FileList, summary } from "./Branches"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -30,6 +30,7 @@ export function TaskDetail({ model, id, onClose }: { model: Model; id: string; o
         </CardAction>
       </CardHeader>
       {(task.note ||
+        task.comment ||
         plan ||
         task.parent ||
         task.outsideParent ||
@@ -43,6 +44,14 @@ export function TaskDetail({ model, id, onClose }: { model: Model; id: string; o
           {task.note && (
             <p className="leading-relaxed">
               <Inline text={task.note} />
+            </p>
+          )}
+          {task.comment && (
+            <p className="text-muted-foreground flex items-start gap-1.5 text-xs leading-relaxed">
+              <MessageSquare className="mt-0.5 size-3.5 shrink-0" />
+              <span className="whitespace-pre-line">
+                <Inline text={task.comment} />
+              </span>
             </p>
           )}
           {(task.parent || task.outsideParent || task.children.length > 0) && (

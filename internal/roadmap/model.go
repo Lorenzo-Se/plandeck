@@ -63,6 +63,7 @@ type TaskView struct {
 	ID            string    `json:"id"`
 	Title         string    `json:"title"`
 	Note          string    `json:"note,omitempty"`
+	Comment       string    `json:"comment,omitempty"` // the text of the last done --comment (TOML source)
 	Group         string    `json:"group"`
 	Parent        string    `json:"parent,omitempty"`        // id of the task this one is part of
 	Children      []string  `json:"children"`                // tasks that are part of this one, file order
@@ -158,7 +159,7 @@ func Build(r Roadmap) Model {
 
 	for _, t := range tasks {
 		v := TaskView{
-			ID: t.ID, Title: t.Title, Note: t.Note, Group: group[t.ID], Status: t.Status,
+			ID: t.ID, Title: t.Title, Note: t.Note, Comment: t.Comment, Group: group[t.ID], Status: t.Status,
 			Parent:        t.Parent,
 			OutsideParent: t.OutsideParent,
 			Children:      orEmpty(children[t.ID]),

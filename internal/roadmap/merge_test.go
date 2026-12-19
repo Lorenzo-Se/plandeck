@@ -154,6 +154,20 @@ func TestMergeFieldsAndDeps(t *testing.T) {
 	}
 }
 
+// A branch that closes a task with a comment brings the comment along with the status.
+func TestMergeDoneComment(t *testing.T) {
+	base := one(task("a", Running, nil, nil))
+	done := task("a", Done, nil, nil)
+	done.Comment = "works"
+	m := Merge("main", base, []Branch{{Label: "b1", Fork: base, Tree: one(done)}})
+	if a, _ := find(t, m.Roadmap, "a"); a.Status != Done || a.Comment != "works" {
+		t.Fatalf("a %+v", a)
+	}
+	if want := []Origin{{Branch: "b1", Status: Done, Fields: []string{"comment"}}}; !reflect.DeepEqual(m.Origins["a"], want) {
+		t.Fatalf("a origins %+v", m.Origins["a"])
+	}
+}
+
 func TestMergeMovedTask(t *testing.T) {
 	base := rm(grp("A", task("a", Open, nil, nil)), grp("B", task("x", Open, nil, nil)))
 	tree := rm(grp("A"), grp("B", task("x", Open, nil, nil), task("a", Open, nil, nil)))

@@ -116,9 +116,50 @@ func TestStopSetsARunningTaskOpen(t *testing.T) {
 	changed(t, "H.1 stopped\n", "status = \"running\"", "status = \"open\"", "stop", "H.1")
 }
 
-// The TOML source has no place for the comment: done takes it, as in the issue source, and changes only the status.
+// done stores its comment on the task as a comment key, after the task's last line.
 func TestDoneClosesATaskWithAComment(t *testing.T) {
-	changed(t, "H.1 done\n", "status = \"running\"", "status = \"done\"", "done", "H.1", "--comment", "posts work on both gardens")
+	changed(t, "H.1 done\n", "status = \"running\"\nafter = [\"A.1\"]\n",
+		"status = \"done\"\nafter = [\"A.1\"]\ncomment = \"posts work on both gardens\"\n",
+		"done", "H.1", "--comment", "posts work on both gardens")
+}
+
+// A comment of several lines is a multi-line string before the note. reopen keeps it; the next done with a
+// comment replaces it, and one without leaves it as it is.
+func TestDoneCommentOfSeveralLinesIsReplacedByTheNextDone(t *testing.T) {
+	dir := project(t, handKept)
+	run := func(args ...string) {
+		t.Helper()
+		if out, errOut, code := runIn(dir, args...); code != 0 {
+			t.Fatalf("%v: got %q %q %d", args, out, errOut, code)
+		}
+	}
+	file := func(status, comment string) string {
+		return replaced(t, "status = 'open'   # literal string on purpose\nneeds = [\n  \"A.1\",  # login first\n]\n",
+			"status = \""+status+"\"   # literal string on purpose\nneeds = [\n  \"A.1\",  # login first\n]\n"+comment)
+	}
+	run("done", "A.2", "--comment", "roles work\nadmins see \"all\"")
+	twoLines := "comment = \"\"\"\nroles work\nadmins see \"all\\\"\"\"\"\n"
+	if got, want := roadmapOf(t, dir), file("done", twoLines); got != want {
+		t.Fatalf("done:\n%s", got)
+	}
+	run("reopen", "A.2")
+	if got, want := roadmapOf(t, dir), file("open", twoLines); got != want {
+		t.Fatalf("reopen:\n%s", got)
+	}
+	run("done", "A.2", "--comment", "done again")
+	if got, want := roadmapOf(t, dir), file("done", "comment = \"done again\"\n"); got != want {
+		t.Fatalf("second done:\n%s", got)
+	}
+	run("reopen", "A.2")
+	run("done", "A.2")
+	if got, want := roadmapOf(t, dir), file("done", "comment = \"done again\"\n"); got != want {
+		t.Fatalf("done without a comment:\n%s", got)
+	}
+}
+
+// Without a comment, done changes only the status.
+func TestDoneWithoutACommentSetsOnlyTheStatus(t *testing.T) {
+	changed(t, "H.1 done\n", "status = \"running\"", "status = \"done\"", "done", "H.1")
 }
 
 func TestDoneRefusedWhileANeedsIsOpen(t *testing.T) {
@@ -222,6 +263,30 @@ func TestShowPrintsJSONOnRequest(t *testing.T) {
 	want := `{"id":"A.3","title":"Profile","group":"Accounts","status":"open","state":"waiting",` +
 		`"needs":[{"id":"A.2","title":"Roles: gardener & admin!","state":"ready"}],"after":[],"neededBy":[],"before":[],` +
 		`"parent":{"id":"A.2","title":"Roles: gardener & admin!","state":"ready"},"children":[]}` + "\n"
+	if out != want || errOut != "" || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
+// show prints the comment of the last done --comment after the note, in text and JSON.
+func TestShowPrintsTheDoneComment(t *testing.T) {
+	dir := project(t, replaced(t, "status = \"done\"\n", "status = \"done\"\ncomment = \"\"\"\nlogin works\nwith e-mail\"\"\"\n"))
+	out, errOut, code := runIn(dir, "show", "A.1")
+	want := `A.1  Sign-up and login
+status:     done
+group:      Accounts
+needed by:  A.2 (ready)
+before:     H.1 (running)
+comment:    login works
+            with e-mail
+`
+	if out != want || errOut != "" || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+	out, errOut, code = runIn(dir, "show", "A.1", "--json")
+	want = `{"id":"A.1","title":"Sign-up and login","group":"Accounts","status":"done","state":"done",` +
+		`"comment":"login works\nwith e-mail","needs":[],"after":[],"neededBy":[{"id":"A.2","title":"Roles: gardener & admin!","state":"ready"}],` +
+		`"before":[{"id":"H.1","title":"Harvest posts","state":"running"}],"children":[]}` + "\n"
 	if out != want || errOut != "" || code != 0 {
 		t.Fatalf("got %q %q %d", out, errOut, code)
 	}

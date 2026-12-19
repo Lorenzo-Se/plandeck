@@ -76,6 +76,7 @@ export type TaskView = {
   id: string
   title: string
   note?: string
+  comment?: string // the text of the last done --comment (TOML source)
   group: string
   parent?: string // id of the task this one is part of
   children: string[] // tasks that are part of this one, file order

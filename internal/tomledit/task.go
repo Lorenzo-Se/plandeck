@@ -51,6 +51,7 @@ func AddTask(text string, t roadmap.Task, group string) (string, error) {
 // Edit is what EditTask changes on the lines of a task. A nil field is left as it is; "" removes its key.
 type Edit struct {
 	Title, Parent, Note *string
+	Comment             *string // the text of done --comment
 	Group               *string // the task moves to the end of this group when it is in another
 	Needs, After        []string
 	RemoveNeeds         []string
@@ -75,6 +76,7 @@ func EditTask(text, id string, e Edit) (string, error) {
 	set("title", e.Title, quote)
 	set("part_of", e.Parent, quote)
 	set("note", e.Note, func(s string) string { return noteLiteral(s, nl) })
+	set("comment", e.Comment, func(s string) string { return noteLiteral(s, nl) })
 	for _, l := range []struct {
 		key         string
 		add, remove []string

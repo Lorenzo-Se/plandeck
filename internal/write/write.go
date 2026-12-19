@@ -34,7 +34,7 @@ const NewID = "(new)"
 type Change struct {
 	Op      Op
 	ID      string // the task's id
-	Comment string // done: the comment, drop: the reason; a source without comments drops it
+	Comment string // done: the comment, drop: the reason. The TOML source keeps the comment on the task and drops the reason with the task
 
 	// add and edit. A nil field is left as it is by edit and empty (Group: Ungrouped) by add.
 	Title  *string
@@ -190,6 +190,9 @@ func apply(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
 			return r, res, Refuse("%s is already done", t.ID)
 		}
 		t.Status = roadmap.Done
+		if c.Comment != "" {
+			t.Comment = c.Comment
+		}
 	case Reopen:
 		if t.Status != roadmap.Done {
 			return r, res, Refuse("%s is not done", t.ID)
