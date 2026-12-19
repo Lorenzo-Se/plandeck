@@ -275,6 +275,9 @@ func (g *GitHub) Reopen(n int) error {
 	return g.onIssue(n, `mutation($issue:ID!){reopenIssue(input:{issueId:$issue}){clientMutationId}}`)
 }
 
+// GitHubRules are GitHub's documented sub-issue limits (ADR-0006).
+var GitHubRules = ParentRules{Host: "GitHub", Levels: 8, Children: 100}
+
 // ParentRules are GitHub's documented sub-issue limits; the API does not report them (ADR-0006).
 func (g *GitHub) ParentRules() (ParentRules, error) { return GitHubRules, nil }
 

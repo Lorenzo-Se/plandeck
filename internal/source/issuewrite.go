@@ -29,10 +29,7 @@ func (s *Issues) Begin(c write.Change) (write.Tx, error) {
 	if err != nil {
 		return nil, err
 	}
-	tx := &issuesTx{host: s.host, list: issues, issues: map[int]issuehost.Issue{}}
-	for _, i := range issues {
-		tx.issues[i.Number] = i
-	}
+	tx := &issuesTx{host: s.host, list: issues, issues: issuehost.ByNumber(issues)}
 	var missing []int
 	for _, id := range named(c) {
 		if n, ok := number(id); ok && !slices.Contains(missing, n) {
@@ -51,7 +48,7 @@ func (s *Issues) Begin(c write.Change) (write.Tx, error) {
 			tx.issues[i.Number] = i
 		}
 		tx.list = append(tx.list, found...)
-		slices.SortFunc(tx.list, func(a, b issuehost.Issue) int { return a.Number - b.Number })
+		issuehost.SortByNumber(tx.list)
 	}
 	_, tx.problems = roadmapOf(tx.list)
 	list := tx.list
@@ -165,7 +162,7 @@ func (tx *issuesTx) stored(c write.Change, after roadmap.Roadmap) []issuehost.Is
 // draft is the new issue of an add.
 func draft(c write.Change) issuehost.Draft {
 	d := issuehost.Draft{Title: deref(c.Title), Body: deref(c.Note)}
-	if c.Group != nil && *c.Group != write.Ungrouped {
+	if c.Group != nil && *c.Group != roadmap.Ungrouped {
 		d.Labels = append(d.Labels, labels.Group(*c.Group))
 	}
 	d.Labels = append(d.Labels, labels.Dependencies(labels.Needs, c.Needs)...)
@@ -185,7 +182,7 @@ func (tx *issuesTx) labelChange(c write.Change, after roadmap.Roadmap) (add, rem
 				remove = append(remove, l)
 			}
 		}
-		if now != Ungrouped {
+		if now != roadmap.Ungrouped {
 			add = append(add, labels.Group(now))
 		}
 	}
@@ -311,7 +308,7 @@ func (tx *issuesTx) CheckParent(child, parent string) error {
 	c, _ := number(child) // 0 for a new task
 	p, _ := number(parent)
 	if outside := tx.issues[c].OutsideParent; outside != "" {
-		return refuse("%s is part of %s (outside this project)", child, outside)
+		return write.Refuse("%s is part of %s (outside this project)", child, outside)
 	}
 	rules, err := tx.host.ParentRules()
 	if err != nil {
@@ -414,13 +411,9 @@ func (tx *issuesTx) hostCheck(child, parent string) error {
 	p, _ := number(parent)
 	err := tx.host.CheckParent(c, p)
 	if r, ok := errors.AsType[*issuehost.Refused](err); ok {
-		return refuse("%s", r.Problem)
+		return write.Refuse("%s", r.Problem)
 	}
 	return err
-}
-
-func refuse(format string, args ...any) *write.Refused {
-	return &write.Refused{Problems: []string{fmt.Sprintf(format, args...)}}
 }
 
 // number returns the issue number of the task id "#<n>".

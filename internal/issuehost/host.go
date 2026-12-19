@@ -2,7 +2,10 @@
 // offers domain-level operations; each adapter owns the differences of its host.
 package issuehost
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // State is where an issue stands, in the issue source's terms.
 type State string
@@ -43,6 +46,20 @@ type ParentRules struct {
 	Host     string // the host's name for refusals, as in "GitHub allows 8 levels"
 	Levels   int    // how many levels of Parents a tree may have below its top issue; 0 = no limit
 	Children int    // how many children one Parent may have; 0 = no limit
+}
+
+// SortByNumber orders issues by number.
+func SortByNumber(issues []Issue) {
+	slices.SortFunc(issues, func(a, b Issue) int { return a.Number - b.Number })
+}
+
+// ByNumber returns issues by their numbers.
+func ByNumber(issues []Issue) map[int]Issue {
+	m := make(map[int]Issue, len(issues))
+	for _, i := range issues {
+		m[i.Number] = i
+	}
+	return m
 }
 
 // Host is the issue host of one repository. Each write operation changes the host at once; a failed one

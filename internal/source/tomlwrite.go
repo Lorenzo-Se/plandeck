@@ -101,14 +101,11 @@ func statusOf(r roadmap.Roadmap, id string) roadmap.Status {
 
 // taskIn returns the task id of r and the name of its group.
 func taskIn(r roadmap.Roadmap, id string) (roadmap.Task, string) {
-	for _, g := range r.Groups {
-		for _, t := range g.Tasks {
-			if t.ID == id {
-				return t, g.Name
-			}
-		}
+	gi, ti, ok := r.Find(id)
+	if !ok {
+		return roadmap.Task{}, ""
 	}
-	return roadmap.Task{}, ""
+	return r.Groups[gi].Tasks[ti], r.Groups[gi].Name
 }
 
 // CheckParent allows every Parent: the TOML source stores Parents of any depth and number (ADR-0006).

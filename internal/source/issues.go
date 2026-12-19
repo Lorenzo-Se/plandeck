@@ -39,9 +39,6 @@ func (s *Issues) Dir() string { return s.dir }
 // window is how far back closed issues are loaded; older ones only when an open issue names them.
 const window = 90 * 24 * time.Hour
 
-// Ungrouped is the last group, of the tasks without a group label.
-const Ungrouped = "Ungrouped"
-
 // Load reads all open issues, the issues closed within the window, the closed issues an open one depends
 // on, and the closed Parents of open tasks up to the top of their tree.
 func (s *Issues) Load() (roadmap.Roadmap, []string) {
@@ -74,11 +71,10 @@ func (s *Issues) fetch() ([]issuehost.Issue, error) {
 	if err != nil {
 		return nil, err
 	}
+	byNumber := issuehost.ByNumber(issues)
 	loaded := map[int]bool{}
-	byNumber := map[int]issuehost.Issue{}
-	for _, i := range issues {
-		loaded[i.Number] = true
-		byNumber[i.Number] = i
+	for n := range byNumber {
+		loaded[n] = true
 	}
 	var missing []int
 	want := func(n int) {
@@ -127,7 +123,7 @@ func (s *Issues) fetch() ([]issuehost.Issue, error) {
 		}
 		issues = append(issues, more...)
 	}
-	slices.SortFunc(issues, func(a, b issuehost.Issue) int { return a.Number - b.Number })
+	issuehost.SortByNumber(issues)
 	return issues, nil
 }
 
@@ -146,10 +142,7 @@ func taskID(n int) string {
 // window. With keepDropped, an open task keeps its links to Dropped tasks too, for a write that removes them.
 func fromIssues(issues []issuehost.Issue, keepDropped bool) (roadmap.Roadmap, []string) {
 	var problems []string
-	byNumber := map[int]issuehost.Issue{}
-	for _, i := range issues {
-		byNumber[i.Number] = i
-	}
+	byNumber := issuehost.ByNumber(issues)
 	type member struct {
 		number int
 		group  string
@@ -225,7 +218,7 @@ func fromIssues(issues []issuehost.Issue, keepDropped bool) (roadmap.Roadmap, []
 		}
 		t.OutsideParent = i.OutsideParent
 		if group == "" {
-			group = Ungrouped
+			group = roadmap.Ungrouped
 		}
 		members = append(members, member{i.Number, group, t})
 	}
@@ -252,7 +245,7 @@ func fromIssues(issues []issuehost.Issue, keepDropped bool) (roadmap.Roadmap, []
 	slices.SortFunc(r.Groups, func(a, b roadmap.Group) int {
 		ra, rb := ranks[a.Name], ranks[b.Name]
 		return cmp.Or(
-			compareBool(a.Name == Ungrouped, b.Name == Ungrouped),
+			compareBool(a.Name == roadmap.Ungrouped, b.Name == roadmap.Ungrouped),
 			compareBool(ra.lowestOpen == 0, rb.lowestOpen == 0),
 			cmp.Compare(ra.lowestOpen, rb.lowestOpen),
 			cmp.Compare(ra.lowest, rb.lowest),

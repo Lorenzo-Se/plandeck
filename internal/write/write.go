@@ -30,9 +30,6 @@ const (
 // source), until Commit returns the id the source gave it.
 const NewID = "(new)"
 
-// Ungrouped is the Group of a task added without one.
-const Ungrouped = "Ungrouped"
-
 // Change is one write command's change to one task.
 type Change struct {
 	Op      Op
@@ -89,7 +86,8 @@ type Refused struct {
 
 func (r *Refused) Error() string { return fmt.Sprint(r.Problems) }
 
-func refuse(format string, args ...any) *Refused {
+// Refuse returns a refusal with one problem, worded as fmt.Sprintf words it.
+func Refuse(format string, args ...any) *Refused {
 	return &Refused{Problems: []string{fmt.Sprintf(format, args...)}}
 }
 
@@ -167,9 +165,9 @@ func apply(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
 	if c.Op == Add {
 		return add(r, c)
 	}
-	gi, ti, ok := find(r, c.ID)
+	gi, ti, ok := r.Find(c.ID)
 	if !ok {
-		return r, Result{}, refuse("unknown task %q", c.ID)
+		return r, Result{}, Refuse("unknown task %q", c.ID)
 	}
 	t := &r.Groups[gi].Tasks[ti]
 	res := Result{ID: t.ID, Title: t.Title}
@@ -177,25 +175,25 @@ func apply(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
 	case Start:
 		switch t.Status {
 		case roadmap.Running:
-			return r, res, refuse("%s is already running", t.ID)
+			return r, res, Refuse("%s is already running", t.ID)
 		case roadmap.Done:
-			return r, res, refuse("%s is done (reopen it first)", t.ID)
+			return r, res, Refuse("%s is done (reopen it first)", t.ID)
 		}
 		t.Status = roadmap.Running
 		res.Branch = Branch(t.ID, t.Title)
 	case Stop:
 		if t.Status != roadmap.Running {
-			return r, res, refuse("%s is not running", t.ID)
+			return r, res, Refuse("%s is not running", t.ID)
 		}
 		t.Status = roadmap.Open
 	case Done:
 		if t.Status == roadmap.Done {
-			return r, res, refuse("%s is already done", t.ID)
+			return r, res, Refuse("%s is already done", t.ID)
 		}
 		t.Status = roadmap.Done
 	case Reopen:
 		if t.Status != roadmap.Done {
-			return r, res, refuse("%s is not done", t.ID)
+			return r, res, Refuse("%s is not done", t.ID)
 		}
 		t.Status = roadmap.Open
 	case Drop:
@@ -206,21 +204,10 @@ func apply(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
 	case Edit:
 		return edit(r, c, gi, ti)
 	default:
-		return r, res, refuse("unknown change %q", c.Op)
+		return r, res, Refuse("unknown change %q", c.Op)
 	}
 	res.Status = string(t.Status)
 	return r, res, nil
-}
-
-func find(r roadmap.Roadmap, id string) (gi, ti int, ok bool) {
-	for gi, g := range r.Groups {
-		for ti, t := range g.Tasks {
-			if t.ID == id {
-				return gi, ti, true
-			}
-		}
-	}
-	return 0, 0, false
 }
 
 // clone copies r deeply, keeping nil slices nil.

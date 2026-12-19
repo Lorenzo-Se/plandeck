@@ -20,8 +20,24 @@ const (
 	Done    Status = "done"
 )
 
+// Ungrouped is the Group of a task that has none: of a task added without one, and of an issue without a
+// group label, where it comes last.
+const Ungrouped = "Ungrouped"
+
 type Roadmap struct {
 	Groups []Group `toml:"group"`
+}
+
+// Find returns where task id is: r.Groups[gi].Tasks[ti].
+func (r Roadmap) Find(id string) (gi, ti int, ok bool) {
+	for gi, g := range r.Groups {
+		for ti, t := range g.Tasks {
+			if t.ID == id {
+				return gi, ti, true
+			}
+		}
+	}
+	return 0, 0, false
 }
 
 type Group struct {

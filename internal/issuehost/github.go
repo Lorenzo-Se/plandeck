@@ -112,7 +112,7 @@ func (g *GitHub) Issues(since time.Time) ([]Issue, error) {
 			issues = append(issues, i)
 		}
 	}
-	slices.SortFunc(issues, func(a, b Issue) int { return a.Number - b.Number })
+	SortByNumber(issues)
 	return issues, nil
 }
 
@@ -193,7 +193,7 @@ func (g *GitHub) Lookup(numbers []int) ([]Issue, error) {
 			}
 		}
 	}
-	slices.SortFunc(issues, func(a, b Issue) int { return a.Number - b.Number })
+	SortByNumber(issues)
 	return issues, nil
 }
 

@@ -148,7 +148,7 @@ func (g *GitLab) Issues(since time.Time) ([]Issue, error) {
 		return nil, err
 	}
 	issues := append(open, closed...)
-	slices.SortFunc(issues, func(a, b Issue) int { return a.Number - b.Number })
+	SortByNumber(issues)
 	return issues, nil
 }
 
@@ -178,7 +178,7 @@ func (g *GitLab) list(vars ...string) ([]Issue, error) {
 	}
 }
 
-// lookupBatch is how many work items one GitLab Lookup query asks for: iids takes at most 100.
+// glLookupBatch is how many work items one GitLab Lookup query asks for: iids takes at most 100.
 const glLookupBatch = 100
 
 func (g *GitLab) Lookup(numbers []int) ([]Issue, error) {
@@ -203,7 +203,7 @@ func (g *GitLab) Lookup(numbers []int) ([]Issue, error) {
 		}
 		issues = append(issues, more...)
 	}
-	slices.SortFunc(issues, func(a, b Issue) int { return a.Number - b.Number })
+	SortByNumber(issues)
 	return issues, nil
 }
 

@@ -8,12 +8,12 @@ import (
 
 // add returns r with the task of c appended to the end of its Group.
 func add(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
-	if _, _, taken := find(r, c.ID); taken {
-		return r, Result{}, refuse("%s already exists", c.ID)
+	if _, _, taken := r.Find(c.ID); taken {
+		return r, Result{}, Refuse("%s already exists", c.ID)
 	}
 	t := roadmap.Task{ID: c.ID, Status: roadmap.Open, PartOf: value(c.PartOf), Note: value(c.Note),
 		Title: value(c.Title), Needs: cloneIDs(c.Needs), After: cloneIDs(c.After)}
-	group := Ungrouped
+	group := roadmap.Ungrouped
 	if c.Group != nil {
 		group = *c.Group
 	}
@@ -26,7 +26,7 @@ func add(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
 func edit(r roadmap.Roadmap, c Change, gi, ti int) (roadmap.Roadmap, Result, *Refused) {
 	t := r.Groups[gi].Tasks[ti]
 	if t.Status == roadmap.Done {
-		return r, Result{}, refuse("%s is done (reopen it first)", t.ID)
+		return r, Result{}, Refuse("%s is done (reopen it first)", t.ID)
 	}
 	if c.Title != nil {
 		t.Title = *c.Title
@@ -36,7 +36,7 @@ func edit(r roadmap.Roadmap, c Change, gi, ti int) (roadmap.Roadmap, Result, *Re
 	}
 	if c.PartOf != nil {
 		if *c.PartOf == "" && t.PartOf == "" {
-			return r, Result{}, refuse("%s has no parent", t.ID)
+			return r, Result{}, Refuse("%s has no parent", t.ID)
 		}
 		t.PartOf = *c.PartOf
 	}
@@ -63,14 +63,14 @@ func edit(r roadmap.Roadmap, c Change, gi, ti int) (roadmap.Roadmap, Result, *Re
 func edges(id string, ids, add, remove []string, present, missing string) ([]string, *Refused) {
 	for _, dep := range add {
 		if slices.Contains(ids, dep) {
-			return nil, refuse(present, id, dep)
+			return nil, Refuse(present, id, dep)
 		}
 		ids = append(ids, dep)
 	}
 	for _, dep := range remove {
 		i := slices.Index(ids, dep)
 		if i < 0 {
-			return nil, refuse(missing, id, dep)
+			return nil, Refuse(missing, id, dep)
 		}
 		ids = slices.Delete(ids, i, i+1)
 	}

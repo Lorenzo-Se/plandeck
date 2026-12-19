@@ -25,9 +25,6 @@ type Fake struct {
 	writeErr   error
 }
 
-// GitHubRules are GitHub's documented sub-issue limits (ADR-0006).
-var GitHubRules = ParentRules{Host: "GitHub", Levels: 8, Children: 100}
-
 // NewFake returns a host that holds issues; the repository has the labels they carry, and GitHub's parent
 // rules.
 func NewFake(issues ...Issue) *Fake {
@@ -129,7 +126,7 @@ func (f *Fake) matching(keep func(Issue) bool) ([]Issue, error) {
 			out = append(out, i)
 		}
 	}
-	slices.SortFunc(out, func(a, b Issue) int { return a.Number - b.Number })
+	SortByNumber(out)
 	return out, nil
 }
 
