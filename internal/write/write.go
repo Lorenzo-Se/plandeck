@@ -34,7 +34,7 @@ const NewID = "(new)"
 type Change struct {
 	Op      Op
 	ID      string // the task's id
-	Comment string // done: the comment, drop: the reason; a source without comments drops it
+	Comment string // done: the comment, drop: the reason. The TOML source keeps the comment on the task and drops the reason with the task
 
 	// add and edit. A nil field is left as it is by edit and empty (Group: Ungrouped) by add.
 	Title  *string

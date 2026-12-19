@@ -103,6 +103,7 @@ after = ["H.6b"]
 | `after` | Order by decision: finish a branch first, review first. Starting earlier is allowed; plandeck shows the skipped order |
 | `part_of` | The id of the task's **parent**, the bigger task it is part of. A parent is a task with its own status, and a roadmap can have any number of levels |
 | `note` | Anything else: branch, task range, remarks |
+| `comment` | Written by `done --comment`: what was done. `reopen` keeps it, and the next `done --comment` replaces it |
 
 A task is **ready** when it is open and everything in `needs` and `after` is done, otherwise it **waits**. A complete example is [`testdata/gardenshare`](testdata/gardenshare/docs/roadmap.toml).
 
@@ -117,7 +118,7 @@ In the issue source, every issue is a task, `#42` with the issue's title. Its no
 | open issue | open: ready or waiting |
 | open issue with the label `running` | running |
 | closed issue | done |
-| closed as not planned or as a duplicate (GitHub), closed with the label `wontfix` (GitLab) | **dropped**: left out of the roadmap, and a dependency or parent pointing at it is a problem |
+| closed as not planned or as a duplicate (GitHub), closed with the label `wontfix` or as a duplicate (GitLab) | **dropped**: left out of the roadmap, and a dependency or parent pointing at it is a problem |
 | label `needs:#41`, `after:#52` | a `needs` or `after` dependency |
 | label `group:<name>` | its group. Groups are ordered by their lowest open issue number, tasks by number; issues without a group label form the last group, "Ungrouped" |
 | the host's parent link | its parent (see below) |
@@ -160,8 +161,8 @@ The write commands change the roadmap the same way in both sources. Each one loa
 | `plandeck edit <id> [flags]` | Change an open or running task. A closed task is refused until you `reopen` it |
 | `plandeck start <id>` | Set the task running and print the branch name `<id>-<slug>`. Refused while a `needs` is open. Creates no branch or worktree and assigns nobody |
 | `plandeck stop <id>` | Set a running task open again |
-| `plandeck done <id> [--comment <text>]` | Mark the task done. In the issue source the comment is posted, then the issue closed |
-| `plandeck drop <id> [--reason <text>]` | Drop a task that will not be done: GitHub closes the issue as not planned, GitLab closes it and adds `wontfix`, the TOML source removes the task. Nothing is deleted on the host |
+| `plandeck done <id> [--comment <text>]` | Mark the task done. In the issue source the comment is posted, then the issue closed; the TOML source keeps it as the task's `comment` |
+| `plandeck drop <id> [--reason <text>]` | Drop a task that will not be done: GitHub closes the issue as not planned, GitLab closes it and adds `wontfix`, the TOML source removes the task. The issue source posts the reason; the TOML source keeps it nowhere. Nothing is deleted on the host |
 | `plandeck reopen <id>` | Make a done or dropped task open again |
 
 Flags of `add` and `edit`:
@@ -182,7 +183,7 @@ Between the sources:
 - **Ids**: in the TOML source `add` needs `--id` and refuses an id that is taken. In the issue source the host numbers the task: `add` takes no `--id` and prints the new number, and `42` and `#42` both name issue #42.
 - **Labels**: in the issue source, plandeck creates the labels `needs:#n`, `after:#n` and `group:<name>` the first time it needs them.
 - **Parents**: `add --part-of 6` creates the task already attached to #6 (on GitHub a sub-issue, on GitLab a GitLab task under #6). `edit 7 --part-of 6` attaches an existing issue; on GitLab this turns issue #7 into a GitLab task first, which is refused, naming what is in the way, when #7 has children or the change would drop data. `--part-of none` removes the link and leaves a GitLab task a task. A parent beyond the host's limits is refused with the limit named, for example "GitLab allows one level: #8 would be part of #7, which is part of #6" or "GitHub allows 100 children per parent: #1 would have 101". The limits count every child the host holds.
-- **Comments**: the TOML source has no place for the text of `done --comment` and `drop --reason` and does not keep it.
+- **Comments**: the issue source posts the text of `done --comment` and `drop --reason` on the issue. The TOML source keeps the text of `done --comment` in the task's `comment` key, which `show` and the view show and `migrate` posts on the new issue; `reopen` keeps it, and the next `done --comment` replaces it. `drop --reason` removes the task from the file, so the TOML source keeps its reason nowhere.
 - **Worktrees**: in the TOML source, a write command run in a worktree changes that worktree's copy of the file.
 
 ## For coding agents

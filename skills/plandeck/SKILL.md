@@ -14,12 +14,12 @@ Run them in the project folder or below it.
 | Command | Use |
 |---|---|
 | `plandeck next` | What can start now, one `id  title` per line. Use this, not your own reading of the roadmap. |
-| `plandeck show <id>` | One task with its status, dependencies, the tasks that wait for it, its parent and children, and its note. |
+| `plandeck show <id>` | One task with its status, dependencies, the tasks that wait for it, its parent and children, its note and the comment of its last `done`. |
 | `plandeck check` | Validate the roadmap. Silent and exit 0 when it is fine. |
 | `plandeck start <id>` | Set the task running. Prints the branch name `<id>-<slug>`: use it when you create the branch for the work. |
 | `plandeck stop <id>` | Set a running task open again. |
-| `plandeck done <id> --comment "<what was done>"` | Mark the task done. |
-| `plandeck drop <id> --reason "<why>"` | Take a task that will not be done off the roadmap. |
+| `plandeck done <id> --comment "<what was done>"` | Mark the task done. The comment stays with the task: posted on the issue, or kept as the task's `comment` in `docs/roadmap.toml`. |
+| `plandeck drop <id> --reason "<why>"` | Take a task that will not be done off the roadmap. The reason is posted on the issue; `docs/roadmap.toml` removes the task and keeps the reason nowhere. |
 | `plandeck reopen <id>` | Make a done or dropped task open again. |
 | `plandeck add "<title>" [flags]` | Add an open task at the end of its group. Prints the new task's id. |
 | `plandeck edit <id> [flags]` | Change an open or running task. |

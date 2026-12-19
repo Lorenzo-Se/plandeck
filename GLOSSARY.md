@@ -37,7 +37,7 @@ An edge from one **Task** to another of kind `needs` (it cannot be built before 
 _Avoid_: blocker, blocked-by, link
 
 **Dropped**:
-The state of a **Task** that was closed without being done; it leaves the roadmap, and a **Dependency** on it is a problem.
+The state of a **Task** that was closed without being done, also as a duplicate of another; it leaves the roadmap, and a **Dependency** on it is a problem.
 _Avoid_: deleted, cancelled, won't do
 
 ### Changing the roadmap
