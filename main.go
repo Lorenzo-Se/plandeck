@@ -26,13 +26,15 @@ const usage = `Usage: plandeck next                              one line per ta
        plandeck done <id> [--comment <text>]      mark the task done
        plandeck drop <id> [--reason <text>]       drop a task that will not be done
        plandeck reopen <id>                       make a done or dropped task open again
-       plandeck init                              create docs/roadmap.toml and print the paragraph for AGENTS.md
+       plandeck init [--issues|--toml]            set up the roadmap in the issues of the origin remote's
+                                                  repository or in docs/roadmap.toml (asks which when both
+                                                  can be), and print the paragraph for AGENTS.md
        plandeck migrate [--apply]                 move docs/roadmap.toml to the issues of the origin
                                                   remote's repository (or --repo); without --apply only
                                                   show what it would create
        plandeck help                              this text
 
-All commands but init and help use docs/roadmap.toml in this folder or the nearest parent, or else
+All commands but init, migrate and help use docs/roadmap.toml in this folder or the nearest parent, or else
 the issues of the origin remote's repository: on GitHub (needs gh, logged in) or on GitLab, gitlab.com
 or self-hosted (needs glab, logged in to that host).
 add, edit, start, stop, done, drop and reopen are checked like check first and refused, exit 1,
@@ -81,7 +83,7 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 		fmt.Fprint(stdout, usage)
 		return 0
 	case "init":
-		return initRoadmap(cwd, stdout, stderr)
+		return runInit(args[1:], cwd, choice, env, stdout, stderr)
 	case "start", "stop", "done", "drop", "reopen":
 		return runWrite(cmd, args[1:], detect(cwd, choice, env), stdout, stderr)
 	case "add", "edit":

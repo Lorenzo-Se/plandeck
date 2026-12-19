@@ -67,6 +67,8 @@ type Writer interface {
 	Edit(n int, title, body *string) error
 	// AddLabels adds labels to issue n, creating those the repository lacks.
 	AddLabels(n int, labels []string) error
+	// EnsureLabels creates those of labels the repository lacks and returns them, in the order given.
+	EnsureLabels(labels []string) (created []string, err error)
 	// RemoveLabels takes labels off issue n.
 	RemoveLabels(n int, labels []string) error
 	// Comment posts a comment on issue n.
