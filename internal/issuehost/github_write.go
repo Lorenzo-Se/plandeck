@@ -88,28 +88,39 @@ func (g *GitHub) resolve(numbers []int, labels []string) (node, error) {
 
 // labelIDs returns the ids of labels, creating those the repository lacks.
 func (g *GitHub) labelIDs(nd node, names []string) ([]string, error) {
+	return labelIDs(nd.labels, names, func(l string) (string, error) {
+		var resp struct {
+			Data struct {
+				CreateLabel *struct {
+					Label struct {
+						ID string `json:"id"`
+					} `json:"label"`
+				} `json:"createLabel"`
+			} `json:"data"`
+		}
+		err := g.mutate(`mutation($repo:ID!,$label:String!,$color:String!){createLabel(input:{repositoryId:$repo,name:$label,color:$color}){label{id}}}`,
+			&resp, "-f", "repo="+nd.repo, "-f", "label="+l, "-f", "color="+labels.Color(l))
+		if err != nil {
+			return "", err
+		}
+		if resp.Data.CreateLabel == nil || resp.Data.CreateLabel.Label.ID == "" {
+			return "", fmt.Errorf("gh api graphql: label %q not created", l)
+		}
+		return resp.Data.CreateLabel.Label.ID, nil
+	})
+}
+
+// labelIDs returns the ids of names: the one known holds (name -> id, "" for a label the host lacks), or else
+// the one create gives the label it creates.
+func labelIDs(known map[string]string, names []string, create func(name string) (string, error)) ([]string, error) {
 	var ids []string
 	for _, l := range names {
-		id := nd.labels[l]
+		id := known[l]
 		if id == "" {
-			var resp struct {
-				Data struct {
-					CreateLabel *struct {
-						Label struct {
-							ID string `json:"id"`
-						} `json:"label"`
-					} `json:"createLabel"`
-				} `json:"data"`
-			}
-			err := g.mutate(`mutation($repo:ID!,$label:String!,$color:String!){createLabel(input:{repositoryId:$repo,name:$label,color:$color}){label{id}}}`,
-				&resp, "-f", "repo="+nd.repo, "-f", "label="+l, "-f", "color="+labels.Color(l))
-			if err != nil {
+			var err error
+			if id, err = create(l); err != nil {
 				return nil, err
 			}
-			if resp.Data.CreateLabel == nil || resp.Data.CreateLabel.Label.ID == "" {
-				return nil, fmt.Errorf("gh api graphql: label %q not created", l)
-			}
-			id = resp.Data.CreateLabel.Label.ID
 		}
 		ids = append(ids, id)
 	}
@@ -310,14 +321,7 @@ func (g *GitHub) Children(numbers []int) (map[int]Children, error) {
 		if err := g.query(q.String(), &resp); err != nil {
 			return nil, err
 		}
-		// A number that is no issue answers null and a NOT_FOUND error for its alias.
-		var others []gqlError
-		for _, e := range resp.Errors {
-			if e.Type != "NOT_FOUND" || len(e.Path) != 2 {
-				others = append(others, e)
-			}
-		}
-		if len(others) > 0 || resp.Data.Repository == nil {
+		if others := withoutMissing(resp.Errors); len(others) > 0 || resp.Data.Repository == nil {
 			return nil, g.failed(others)
 		}
 		for _, n := range chunk {

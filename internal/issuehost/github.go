@@ -177,14 +177,7 @@ func (g *GitHub) Lookup(numbers []int) ([]Issue, error) {
 		if err := g.query(q.String(), &resp); err != nil {
 			return nil, err
 		}
-		// A number that is no issue answers null and a NOT_FOUND error for its alias.
-		var others []gqlError
-		for _, e := range resp.Errors {
-			if e.Type != "NOT_FOUND" || len(e.Path) != 2 {
-				others = append(others, e)
-			}
-		}
-		if len(others) > 0 || resp.Data.Repository == nil {
+		if others := withoutMissing(resp.Errors); len(others) > 0 || resp.Data.Repository == nil {
 			return nil, g.failed(others)
 		}
 		for _, n := range chunk {
@@ -224,6 +217,18 @@ func (g *GitHub) graphql(query string, resp any, vars ...string) error {
 		return fmt.Errorf("gh api graphql: unexpected answer: %w", jerr)
 	}
 	return nil
+}
+
+// withoutMissing returns errs without the NOT_FOUND errors of an alias: a number that is no issue answers
+// null and such an error for its alias.
+func withoutMissing(errs []gqlError) []gqlError {
+	var others []gqlError
+	for _, e := range errs {
+		if e.Type != "NOT_FOUND" || len(e.Path) != 2 {
+			others = append(others, e)
+		}
+	}
+	return others
 }
 
 // failed turns the errors of a response that holds no usable data into one error.

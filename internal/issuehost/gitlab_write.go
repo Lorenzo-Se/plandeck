@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -256,28 +255,22 @@ func (w glWriteItem) item(project string) (int, glItem) {
 
 // labelIDs returns the ids of labels, creating those the project and its groups lack.
 func (g *GitLab) labelIDs(nd glNode, names []string) ([]string, error) {
-	var ids []string
-	for _, l := range names {
-		id := nd.labels[l]
-		if id == "" {
-			var created struct {
-				Label *struct {
-					ID string `json:"id"`
-				} `json:"label"`
-			}
-			err := g.mutate("labelCreate", "LabelCreateInput", "label{id}",
-				map[string]any{"projectPath": g.path, "title": l, "color": "#" + labels.Color(l)}, &created)
-			if err != nil {
-				return nil, err
-			}
-			if created.Label == nil || created.Label.ID == "" {
-				return nil, fmt.Errorf("glab api graphql: label %q not created", l)
-			}
-			id = created.Label.ID
+	return labelIDs(nd.labels, names, func(l string) (string, error) {
+		var created struct {
+			Label *struct {
+				ID string `json:"id"`
+			} `json:"label"`
 		}
-		ids = append(ids, id)
-	}
-	return ids, nil
+		err := g.mutate("labelCreate", "LabelCreateInput", "label{id}",
+			map[string]any{"projectPath": g.path, "title": l, "color": "#" + labels.Color(l)}, &created)
+		if err != nil {
+			return "", err
+		}
+		if created.Label == nil || created.Label.ID == "" {
+			return "", fmt.Errorf("glab api graphql: label %q not created", l)
+		}
+		return created.Label.ID, nil
+	})
 }
 
 func (g *GitLab) Create(d Draft) (int, error) {
@@ -411,35 +404,16 @@ func (g *GitLab) mutate(name, inType, fields string, in map[string]any, payload 
 	}
 	query := `mutation($in:` + inType + `!){m:` + name + `(input:$in){errors ` + fields + `}}`
 	// -F reads a value that starts with { as JSON.
-	out, err := g.run("glab", "api", "graphql", "--hostname", g.host, "-f", "query="+query, "-F", "in="+strings.TrimSpace(input.String()))
-	if errors.Is(err, exec.ErrNotFound) {
-		return fmt.Errorf("glab not installed: install the GitLab CLI from https://gitlab.com/gitlab-org/cli and run %s", g.login())
+	var data struct {
+		M json.RawMessage `json:"m"`
 	}
-	var resp struct {
-		Data struct {
-			M json.RawMessage `json:"m"`
-		} `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
-	}
-	jerr := json.Unmarshal(out, &resp)
-	if err != nil && (jerr != nil || len(resp.Errors) == 0) {
-		if ee, ok := errors.AsType[*ExitError](err); ok {
-			return fmt.Errorf("glab api graphql failed: %s", glabMessage(ee.Stderr))
-		}
-		return fmt.Errorf("glab api graphql failed: %w", err)
-	}
-	if jerr != nil {
-		return fmt.Errorf("glab api graphql: unexpected answer: %w", jerr)
-	}
-	if len(resp.Errors) > 0 {
-		return fmt.Errorf("glab api graphql failed: %s", resp.Errors[0].Message)
+	if err := g.graphql(&data, "-f", "query="+query, "-F", "in="+strings.TrimSpace(input.String())); err != nil {
+		return err
 	}
 	var m struct {
 		Errors []string `json:"errors"`
 	}
-	if len(resp.Data.M) == 0 || string(resp.Data.M) == "null" || json.Unmarshal(resp.Data.M, &m) != nil {
+	if len(data.M) == 0 || string(data.M) == "null" || json.Unmarshal(data.M, &m) != nil {
 		return fmt.Errorf("glab api graphql: unexpected answer to %s", name)
 	}
 	if len(m.Errors) > 0 {
@@ -448,7 +422,7 @@ func (g *GitLab) mutate(name, inType, fields string, in map[string]any, payload 
 	if payload == nil {
 		return nil
 	}
-	return json.Unmarshal(resp.Data.M, payload)
+	return json.Unmarshal(data.M, payload)
 }
 
 // CheckParent refuses what GitLab cannot store, or what it would lose, before anything is written: a Parent

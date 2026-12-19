@@ -240,19 +240,37 @@ func (e *graphQLError) Error() string { return "glab api graphql failed: " + e.m
 // call runs one GraphQL query against the project and decodes the project of its answer into project. The
 // query must ask for currentUser and for project(fullPath:$path).
 func (g *GitLab) call(query string, project any, vars ...string) error {
-	args := append([]string{"api", "graphql", "--hostname", g.host, "-f", "query=" + query, "-f", "path=" + g.path}, vars...)
-	out, err := g.run("glab", args...)
+	var data struct {
+		CurrentUser *struct {
+			Username string `json:"username"`
+		} `json:"currentUser"`
+		Project json.RawMessage `json:"project"`
+	}
+	if err := g.graphql(&data, append([]string{"-f", "query=" + query, "-f", "path=" + g.path}, vars...)...); err != nil {
+		return err
+	}
+	if data.CurrentUser == nil {
+		return fmt.Errorf("glab not logged in to %s: run %s", g.host, g.login())
+	}
+	if len(data.Project) == 0 || string(data.Project) == "null" {
+		return fmt.Errorf("GitLab project %s/%s not found, or glab has no access to it", g.host, g.path)
+	}
+	if err := json.Unmarshal(data.Project, project); err != nil {
+		return fmt.Errorf("glab api graphql: unexpected answer: %w", err)
+	}
+	return nil
+}
+
+// graphql runs glab api graphql on the host with the fields args and decodes the data of its answer into
+// data. An answer that names errors is a *graphQLError.
+func (g *GitLab) graphql(data any, args ...string) error {
+	out, err := g.run("glab", append([]string{"api", "graphql", "--hostname", g.host}, args...)...)
 	if errors.Is(err, exec.ErrNotFound) {
 		return fmt.Errorf("glab not installed: install the GitLab CLI from https://gitlab.com/gitlab-org/cli and run %s", g.login())
 	}
 	// glab exits 1 on GraphQL errors but still prints the answer, which names them.
 	var resp struct {
-		Data struct {
-			CurrentUser *struct {
-				Username string `json:"username"`
-			} `json:"currentUser"`
-			Project json.RawMessage `json:"project"`
-		} `json:"data"`
+		Data   json.RawMessage `json:"data"`
 		Errors []struct {
 			Message string `json:"message"`
 		} `json:"errors"`
@@ -270,13 +288,10 @@ func (g *GitLab) call(query string, project any, vars ...string) error {
 	if len(resp.Errors) > 0 {
 		return &graphQLError{resp.Errors[0].Message}
 	}
-	if resp.Data.CurrentUser == nil {
-		return fmt.Errorf("glab not logged in to %s: run %s", g.host, g.login())
+	if len(resp.Data) == 0 || string(resp.Data) == "null" {
+		resp.Data = []byte("{}")
 	}
-	if len(resp.Data.Project) == 0 || string(resp.Data.Project) == "null" {
-		return fmt.Errorf("GitLab project %s/%s not found, or glab has no access to it", g.host, g.path)
-	}
-	if err := json.Unmarshal(resp.Data.Project, project); err != nil {
+	if err := json.Unmarshal(resp.Data, data); err != nil {
 		return fmt.Errorf("glab api graphql: unexpected answer: %w", err)
 	}
 	return nil
