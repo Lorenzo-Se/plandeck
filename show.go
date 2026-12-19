@@ -19,6 +19,7 @@ type shown struct {
 	Status   string `json:"status"`
 	State    string `json:"state"`
 	Note     string `json:"note,omitempty"`
+	Comment  string `json:"comment,omitempty"` // the text of the last done --comment (TOML source)
 	Needs    []ref  `json:"needs"`
 	After    []ref  `json:"after"`
 	NeededBy []ref  `json:"neededBy"` // tasks that need this one
@@ -89,6 +90,7 @@ func runShow(args []string, p source.Project, stdout, stderr io.Writer) int {
 	}
 	line("children", refs(s.Children))
 	line("note", strings.TrimRight(s.Note, "\n"))
+	line("comment", strings.TrimRight(s.Comment, "\n"))
 	return 0
 }
 
@@ -140,7 +142,7 @@ func show(r roadmap.Roadmap, id string) (shown, bool) {
 		return out
 	}
 	s := shown{
-		ID: t.ID, Title: t.Title, Group: group[t.ID], Status: string(t.Status), State: state(t), Note: t.Note, OutsideParent: t.OutsideParent,
+		ID: t.ID, Title: t.Title, Group: group[t.ID], Status: string(t.Status), State: state(t), Note: t.Note, Comment: t.Comment, OutsideParent: t.OutsideParent,
 		Needs: refsOf(t.Needs), After: refsOf(t.After), NeededBy: []ref{}, Before: []ref{}, Children: []ref{},
 	}
 	for _, o := range tasks {

@@ -268,6 +268,30 @@ func TestShowPrintsJSONOnRequest(t *testing.T) {
 	}
 }
 
+// show prints the comment of the last done --comment after the note, in text and JSON.
+func TestShowPrintsTheDoneComment(t *testing.T) {
+	dir := project(t, replaced(t, "status = \"done\"\n", "status = \"done\"\ncomment = \"\"\"\nlogin works\nwith e-mail\"\"\"\n"))
+	out, errOut, code := runIn(dir, "show", "A.1")
+	want := `A.1  Sign-up and login
+status:     done
+group:      Accounts
+needed by:  A.2 (ready)
+before:     H.1 (running)
+comment:    login works
+            with e-mail
+`
+	if out != want || errOut != "" || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+	out, errOut, code = runIn(dir, "show", "A.1", "--json")
+	want = `{"id":"A.1","title":"Sign-up and login","group":"Accounts","status":"done","state":"done",` +
+		`"comment":"login works\nwith e-mail","needs":[],"after":[],"neededBy":[{"id":"A.2","title":"Roles: gardener & admin!","state":"ready"}],` +
+		`"before":[{"id":"H.1","title":"Harvest posts","state":"running"}],"children":[]}` + "\n"
+	if out != want || errOut != "" || code != 0 {
+		t.Fatalf("got %q %q %d", out, errOut, code)
+	}
+}
+
 func TestShowUnknownTask(t *testing.T) {
 	out, errOut, code := runIn(project(t, handKept), "show", "X.9")
 	if out != "" || errOut != "unknown task \"X.9\"\n" || code != 1 {
