@@ -27,7 +27,7 @@
 brew install lorenzo-se/plandeck/plandeck   # Windows: see Installation
 
 cd your-project
-plandeck init     # roadmap in issues or in docs/roadmap.toml: asks which
+plandeck init     # sets up the roadmap: in the issues or in docs/roadmap.toml
 plandeck serve    # opens board and graph in the browser, live
 plandeck next     # lists what can start now
 plandeck start 42 # sets a task running and prints its branch name
@@ -141,7 +141,7 @@ plandeck reads what already exists on the host as it is and reports what is inva
 | `plandeck check` | Validate the roadmap. Silent with exit 0 when it is fine. Otherwise one line per problem and exit 1. Problems are syntax errors with line numbers, unknown keys and ids, duplicates, `needs` that are not done, cycles of dependencies or parents, labels plandeck cannot read, and dependencies or parents that point at dropped tasks |
 | `plandeck show <id>` | One task with its status, group, dependencies, the tasks that wait for it, its parent, its children and its note |
 | `plandeck serve` | Open the board and the graph in the browser. Runs in the foreground; Ctrl-C ends it |
-| `plandeck init` | Set up the roadmap and print the paragraph for `AGENTS.md`. With a GitHub or GitLab remote it asks for the source (`--issues` or `--toml` skip the question): for issues it creates the labels `running` and `wontfix`; for TOML it creates `docs/roadmap.toml` with an example group and refuses if the file exists |
+| `plandeck init` | Set up the roadmap and print the paragraph for `AGENTS.md`. Without a roadmap file but with a GitHub or GitLab remote it asks for the source (`--issues` or `--toml` skip the question): for issues it creates the labels `running` and `wontfix` where they are missing; for TOML it creates `docs/roadmap.toml` with an example group and refuses if the file exists |
 | `plandeck migrate` | Show which issues moving the TOML roadmap to the issues would create, including every parent the host cannot store. Changes nothing |
 | `plandeck migrate --apply` | Create one issue per task with its labels and parent links, dependencies and parents translated to the new numbers, done tasks created and closed; then remove `docs/roadmap.toml`. Refused while a parent cannot be stored |
 | `plandeck help` | Usage |
