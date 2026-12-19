@@ -69,7 +69,7 @@ plandeck detects the source on every command:
 
 The issue source needs the host's CLI, installed and logged in: [`gh`](https://cli.github.com) (`gh auth login`) for GitHub, [`glab`](https://gitlab.com/gitlab-org/cli) (`glab auth login`, for a self-hosted instance `glab auth login --hostname <host>`) for GitLab. plandeck reports a missing CLI or login as a problem and names the command that fixes it.
 
-`plandeck migrate` moves a TOML roadmap to the issues; there is no way back.
+`plandeck migrate` moves a TOML roadmap to the issues of the `origin` remote's repository, or of the repository `--repo` names; it takes no `--source`. There is no way back.
 
 ## The file
 
@@ -142,8 +142,8 @@ plandeck reads what already exists on the host as it is and reports what is inva
 | `plandeck show <id>` | One task with its status, group, dependencies, the tasks that wait for it, its parent, its children and its note |
 | `plandeck serve` | Open the board and the graph in the browser. Runs in the foreground; Ctrl-C ends it |
 | `plandeck init` | Set up the roadmap and print the paragraph for `AGENTS.md`. Without a roadmap file but with a GitHub or GitLab remote it asks for the source (`--issues` or `--toml` skip the question): for issues it creates the labels `running` and `wontfix` where they are missing; for TOML it creates `docs/roadmap.toml` with an example group and refuses if the file exists |
-| `plandeck migrate` | Show which issues moving the TOML roadmap to the issues would create, including every parent the host cannot store. Changes nothing |
-| `plandeck migrate --apply` | Create one issue per task with its labels and parent links, dependencies and parents translated to the new numbers, done tasks created and closed; then remove `docs/roadmap.toml`. Refused while a parent cannot be stored |
+| `plandeck migrate` | Show which issues moving the TOML roadmap to the issues would create, one line per task with its group, status, dependencies and parent, and every parent the host cannot store (then exit 1). Changes nothing. A roadmap that fails `check` is refused with its problems |
+| `plandeck migrate --apply` | Create one issue per task, its note as body, with its labels and parent links, dependencies and parents translated to the new numbers, done tasks created and closed; print `<old id> -> #<number>` for each; then remove `docs/roadmap.toml`. Refused while a parent cannot be stored. If the host fails part of the way, `docs/roadmap.toml` stays and the output lists the issues already created |
 | `plandeck help` | Usage |
 
 `next` and `check` read only the roadmap source, never the other worktrees.
