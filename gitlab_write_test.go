@@ -90,7 +90,9 @@ func TestGitLabParentRulesAtTheCommandLine(t *testing.T) {
 		dir, h := gitlab(t, "https://gitlab.example.com/acme/garden.git", "gitlab.example.com/acme/garden")
 		h.glab = []string{"gitlab.example.com"}
 		env := h.env()
-		env.GitLab = func(host, path string) issuehost.Host { return issuehost.NewGitLab(host, path, glabScript(t, reported)) }
+		env.GitLab = func(host, path string) issuehost.Host {
+			return issuehost.NewGitLab(host, path, glabScript(t, reported))
+		}
 		for _, tc := range []struct {
 			args []string
 			want string
