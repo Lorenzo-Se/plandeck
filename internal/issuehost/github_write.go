@@ -263,6 +263,9 @@ func (g *GitHub) Reopen(n int) error {
 // ParentRules are GitHub's documented sub-issue limits; the API does not report them (ADR-0006).
 func (g *GitHub) ParentRules() (ParentRules, error) { return GitHubRules, nil }
 
+// CheckParent has nothing to check: a GitHub issue takes any Parent within the parent rules.
+func (g *GitHub) CheckParent(child, parent int) error { return nil }
+
 // onIssue runs a mutation whose $issue is the node id of issue n.
 func (g *GitHub) onIssue(n int, mutation string, vars ...string) error {
 	nd, err := g.resolve([]int{n}, nil)

@@ -77,4 +77,15 @@ type Writer interface {
 	Reopen(n int) error
 	// ParentRules returns the limits of the host's parent link for this repository.
 	ParentRules() (ParentRules, error)
+	// CheckParent tells whether the host can make parent the Parent of issue child (0: a new issue) without
+	// losing anything: nil when it can, a *Refused naming what is in the way when it cannot, any other error
+	// when it could not tell. It writes nothing.
+	CheckParent(child, parent int) error
 }
+
+// Refused is a write the host cannot perform; Problem is a complete line naming what is in the way.
+type Refused struct {
+	Problem string
+}
+
+func (r *Refused) Error() string { return r.Problem }

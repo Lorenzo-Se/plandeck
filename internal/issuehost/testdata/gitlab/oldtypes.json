@@ -1,0 +1,1 @@
+{"errors":[{"message":"Field 'widgetDefinitions' doesn't exist on type 'WorkItemType'","locations":[{"line":1,"column":95}],"path":["query","project","workItemTypes","nodes","widgetDefinitions"],"extensions":{"code":"undefinedField","typeName":"WorkItemType","fieldName":"widgetDefinitions"}}]}

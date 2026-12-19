@@ -17,6 +17,7 @@ type Fake struct {
 	err    error
 	labels map[string]bool // the repository's labels
 	rules  ParentRules
+	blocks map[int]string // issue number -> what is in the way of a Parent link with it
 	writes []string
 }
 
@@ -48,6 +49,16 @@ func (f *Fake) SetRules(r ParentRules) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.rules = r
+}
+
+// Block makes CheckParent refuse every Parent link with issue n, as child or as Parent, with problem.
+func (f *Fake) Block(n int, problem string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.blocks == nil {
+		f.blocks = map[int]string{}
+	}
+	f.blocks[n] = problem
 }
 
 // Writes returns the writes the host performed, in order, one line each.
@@ -198,6 +209,20 @@ func (f *Fake) ParentRules() (ParentRules, error) {
 		return ParentRules{}, f.err
 	}
 	return f.rules, nil
+}
+
+func (f *Fake) CheckParent(child, parent int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	for _, n := range []int{child, parent} {
+		if p, ok := f.blocks[n]; ok && n != 0 {
+			return &Refused{Problem: p}
+		}
+	}
+	return nil
 }
 
 // change applies do to issue n and logs the line it returns.

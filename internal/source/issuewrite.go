@@ -199,7 +199,7 @@ func (tx *issuesTx) CheckParent(after roadmap.Roadmap, child, parent string) err
 		return refuse("%s allows %d children per Parent: %s has %d already", rules.Host, rules.Children, parent, len(children[parent])-1)
 	}
 	if rules.Levels == 0 {
-		return nil
+		return tx.hostCheck(child, parent)
 	}
 	// The top of a tree is at level 0, its children at level 1.
 	parentLevel := 0
@@ -219,7 +219,19 @@ func (tx *issuesTx) CheckParent(after roadmap.Roadmap, child, parent string) err
 		}
 		return refuse("%s allows %d levels: %s under %s would put %s at level %d", rules.Host, rules.Levels, child, parent, deepest, level)
 	}
-	return nil
+	return tx.hostCheck(child, parent)
+}
+
+// hostCheck asks the host whether anything is in the way of the Parent link, such as data a GitLab issue
+// would lose as a GitLab task. A new task (no number yet) is child 0.
+func (tx *issuesTx) hostCheck(child, parent string) error {
+	c, _ := number(child)
+	p, _ := number(parent)
+	err := tx.host.CheckParent(c, p)
+	if r, ok := errors.AsType[*issuehost.Refused](err); ok {
+		return refuse("%s", r.Problem)
+	}
+	return err
 }
 
 // deepestBelow returns the task deepest below id and how many levels below id it is (0: id itself).
