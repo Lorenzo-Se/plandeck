@@ -386,3 +386,201 @@ func (g *GitLab) mutate(name, inType, fields string, in map[string]any, payload 
 	}
 	return json.Unmarshal(resp.Data.M, payload)
 }
+
+// CheckParent refuses what GitLab cannot store, or what it would lose, before anything is written: a Parent
+// whose type takes no GitLab task, and an issue that cannot become a GitLab task because it has children,
+// has a parent outside the project, or holds data the task type has no place for.
+func (g *GitLab) CheckParent(child, parent int) error {
+	_, _, err := g.checkParent(child, parent)
+	return err
+}
+
+// checkParent is CheckParent; it also returns what it read, and whether child must become a GitLab task.
+func (g *GitLab) checkParent(child, parent int) (glNode, bool, error) {
+	types, err := g.workItemTypes()
+	if err != nil {
+		return glNode{}, false, err
+	}
+	numbers := []int{parent}
+	if child != 0 {
+		numbers = append(numbers, child)
+	}
+	nd, err := g.resolve(numbers, nil)
+	if err != nil {
+		return glNode{}, false, err
+	}
+	if err := types.canParent(parent, nd.items[parent]); err != nil {
+		return glNode{}, false, err
+	}
+	if child == 0 || nd.items[child].Type == "Task" {
+		return nd, false, nil
+	}
+	it := nd.items[child]
+	inTheWay := func(format string, args ...any) error {
+		return &Refused{Problem: fmt.Sprintf("#%d cannot become a GitLab task: ", child) + fmt.Sprintf(format, args...)}
+	}
+	if it.HasChildren {
+		ids := make([]string, len(it.Children))
+		for k, c := range it.Children {
+			ids[k] = "#" + strconv.Itoa(c)
+		}
+		return glNode{}, false, inTheWay("it has children %s", strings.Join(ids, ", "))
+	}
+	if it.OutsideParent != "" {
+		return glNode{}, false, inTheWay("it is part of %s (outside this project)", it.OutsideParent)
+	}
+	lost, unchecked, err := g.conversionLoss(child, it.Type, types.ids["Task"])
+	if _, old := errors.AsType[*graphQLError](err); old {
+		return glNode{}, false, inTheWay("GitLab does not tell which of its data the change would drop")
+	}
+	if err != nil {
+		return glNode{}, false, err
+	}
+	if len(lost) > 0 {
+		return glNode{}, false, inTheWay("it would lose its %s", and(lost))
+	}
+	if len(unchecked) > 0 {
+		return glNode{}, false, inTheWay("plandeck cannot tell whether it would lose its %s", and(unchecked))
+	}
+	return nd, true, nil
+}
+
+// glLossWidgets are the widgets plandeck can check for data GitLab would drop when an item changes type:
+// their name in refusals, the fragment that reads them, and whether a read widget holds data.
+var glLossWidgets = map[string]struct {
+	name, fragment string
+	holds          func(raw json.RawMessage) bool
+}{
+	"DESIGNS": {"designs", `... on WorkItemWidgetDesigns{designCollection{designs(first:1){nodes{id}}}}`, func(raw json.RawMessage) bool {
+		var w struct {
+			DesignCollection *struct {
+				Designs struct {
+					Nodes []json.RawMessage `json:"nodes"`
+				} `json:"designs"`
+			} `json:"designCollection"`
+		}
+		return json.Unmarshal(raw, &w) != nil || w.DesignCollection != nil && len(w.DesignCollection.Designs.Nodes) > 0
+	}},
+	"ERROR_TRACKING": {"error tracking", `... on WorkItemWidgetErrorTracking{identifier}`, func(raw json.RawMessage) bool {
+		var w struct {
+			Identifier json.RawMessage `json:"identifier"`
+		}
+		return json.Unmarshal(raw, &w) != nil || len(w.Identifier) > 0 && string(w.Identifier) != "null"
+	}},
+	"HEALTH_STATUS": {"health status", `... on WorkItemWidgetHealthStatus{healthStatus}`, func(raw json.RawMessage) bool {
+		var w struct {
+			HealthStatus *string `json:"healthStatus"`
+		}
+		return json.Unmarshal(raw, &w) != nil || w.HealthStatus != nil
+	}},
+	"VULNERABILITIES": {"vulnerabilities", `... on WorkItemWidgetVulnerabilities{relatedVulnerabilities{count}}`, func(raw json.RawMessage) bool {
+		var w struct {
+			RelatedVulnerabilities *struct {
+				Count int `json:"count"`
+			} `json:"relatedVulnerabilities"`
+		}
+		return json.Unmarshal(raw, &w) != nil || w.RelatedVulnerabilities != nil && w.RelatedVulnerabilities.Count > 0
+	}},
+}
+
+const glUnavailableQuery = `query($path:ID!,$target:WorkItemsTypeID!){currentUser{username} project(fullPath:$path){fullPath ` +
+	`workItemTypes{nodes{name unavailableWidgetsOnConversion(target:$target){type}}}}}`
+
+// conversionLoss returns the widgets of item n (of type from) that hold data GitLab would drop when n became
+// of type target, and the widgets GitLab would drop that plandeck cannot check, by their names in refusals.
+func (g *GitLab) conversionLoss(n int, from, target string) (lost, unchecked []string, err error) {
+	var types struct {
+		WorkItemTypes struct {
+			Nodes []struct {
+				Name        string `json:"name"`
+				Unavailable []struct {
+					Type string `json:"type"`
+				} `json:"unavailableWidgetsOnConversion"`
+			} `json:"nodes"`
+		} `json:"workItemTypes"`
+	}
+	if err := g.call(glUnavailableQuery, &types, "-f", "target="+target); err != nil {
+		return nil, nil, err
+	}
+	var fragments []string
+	for _, t := range types.WorkItemTypes.Nodes {
+		if t.Name != from {
+			continue
+		}
+		for _, w := range t.Unavailable {
+			if lw, ok := glLossWidgets[w.Type]; ok {
+				fragments = append(fragments, lw.fragment)
+			} else {
+				unchecked = append(unchecked, strings.ToLower(strings.ReplaceAll(w.Type, "_", " ")))
+			}
+		}
+	}
+	if len(fragments) == 0 {
+		return nil, unchecked, nil
+	}
+	query := `query($path:ID!,$iids:[String!]){currentUser{username} project(fullPath:$path){fullPath ` +
+		`workItems(first:1,iids:$iids,types:[ISSUE,TASK]){nodes{iid widgets{type ` + strings.Join(fragments, " ") + `}}}}}`
+	var items struct {
+		WorkItems struct {
+			Nodes []struct {
+				Widgets []json.RawMessage `json:"widgets"`
+			} `json:"nodes"`
+		} `json:"workItems"`
+	}
+	if err := g.call(query, &items, "-F", fmt.Sprintf(`iids=["%d"]`, n)); err != nil {
+		return nil, nil, err
+	}
+	if len(items.WorkItems.Nodes) == 0 {
+		return nil, nil, fmt.Errorf("no issue #%d in GitLab project %s/%s", n, g.host, g.path)
+	}
+	for _, raw := range items.WorkItems.Nodes[0].Widgets {
+		var w struct {
+			Type string `json:"type"`
+		}
+		_ = json.Unmarshal(raw, &w)
+		if lw, ok := glLossWidgets[w.Type]; ok && lw.holds(raw) && !slices.Contains(lost, lw.name) {
+			lost = append(lost, lw.name)
+		}
+	}
+	return lost, unchecked, nil
+}
+
+// and joins names as "a, b and c".
+func and(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// SetParent makes parent the Parent of issue n, turning an issue into a GitLab task first; 0 removes the
+// Parent and leaves a GitLab task a task.
+func (g *GitLab) SetParent(n, parent int) error {
+	if parent == 0 {
+		nd, err := g.resolve([]int{n}, nil)
+		if err != nil {
+			return err
+		}
+		if nd.items[n].Parent == 0 {
+			return nil
+		}
+		return g.update(nd.items[n].ID, map[string]any{"hierarchyWidget": map[string]any{"parentId": nil}})
+	}
+	nd, convert, err := g.checkParent(n, parent)
+	if err != nil {
+		return err
+	}
+	if convert {
+		in := map[string]any{"id": nd.items[n].ID, "workItemTypeId": g.types.ids["Task"]}
+		if err := g.mutate("workItemConvert", "WorkItemConvertInput", "workItem{id}", in, nil); err != nil {
+			return err
+		}
+	}
+	return g.update(nd.items[n].ID, map[string]any{"hierarchyWidget": map[string]any{"parentId": nd.items[parent].ID}})
+}
+
+// update runs workItemUpdate on the work item id with the fields of in.
+func (g *GitLab) update(id string, in map[string]any) error {
+	in["id"] = id
+	return g.mutate("workItemUpdate", "WorkItemUpdateInput", "workItem{id}", in, nil)
+}

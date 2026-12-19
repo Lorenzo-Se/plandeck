@@ -151,3 +151,112 @@ func TestGitLabMutationErrors(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// refused checks that err is a refusal with problem.
+func refused(t *testing.T, err error, problem string) {
+	t.Helper()
+	if r, ok := errors.AsType[*Refused](err); !ok || r.Problem != problem {
+		t.Fatalf("got %v, want refusal %q", err, problem)
+	}
+}
+
+// resolve-loose.json is resolve.json with the epic of #629994 taken away by hand, so that it could become a
+// GitLab task; widgets-data.json is widgets-empty.json with a design and a health status added by hand.
+
+// Turning an issue into a GitLab task is refused when it has children or a parent outside the project, or
+// when GitLab would drop data the task type has no place for.
+func TestGitLabCheckParentNamesWhatIsInTheWay(t *testing.T) {
+	gl, _ := gitlab(t, "gitlab-org/gitlab", reply{file: "types.json"}, reply{file: "resolve.json"})
+	refused(t, gl.CheckParent(629994, 649817), "#629994 cannot become a GitLab task: it is part of gitlab-org&23596 (outside this project)")
+	gl, _ = gitlab(t, "gitlab-org/gitlab", reply{file: "types.json"}, reply{file: "resolve.json"})
+	refused(t, gl.CheckParent(649817, 629994), "#649817 cannot become a GitLab task: it has children #649865")
+	gl, _ = gitlab(t, "gitlab-org/gitlab", reply{file: "types.json"}, reply{file: "resolve.json"})
+	refused(t, gl.CheckParent(0, 649865), "GitLab allows no task under #649865, a GitLab task")
+	gl, rec := gitlab(t, "gitlab-org/gitlab", reply{file: "types.json"}, reply{file: "resolve-loose.json"},
+		reply{file: "unavailable.json"}, reply{file: "widgets-data.json"})
+	refused(t, gl.CheckParent(629994, 649817), "#629994 cannot become a GitLab task: it would lose its designs and health status")
+	if arg(rec.calls[2], "target") != glTaskType || arg(rec.calls[3], "iids") != `["629994"]` {
+		t.Fatalf("calls %q", rec.calls)
+	}
+	for _, f := range []string{"WorkItemWidgetDesigns", "WorkItemWidgetErrorTracking", "WorkItemWidgetHealthStatus", "WorkItemWidgetVulnerabilities"} {
+		if !strings.Contains(arg(rec.calls[3], "query"), "... on "+f+"{") {
+			t.Fatalf("widget query lacks %s: %q", f, arg(rec.calls[3], "query"))
+		}
+	}
+}
+
+// Without data in the widgets the task type lacks, an issue can become a GitLab task; a GitLab task is one
+// already.
+func TestGitLabCheckParentAllows(t *testing.T) {
+	gl, _ := gitlab(t, "gitlab-org/gitlab", reply{file: "types.json"}, reply{file: "resolve-loose.json"},
+		reply{file: "unavailable.json"}, reply{file: "widgets-empty.json"})
+	if err := gl.CheckParent(629994, 649817); err != nil {
+		t.Fatal(err)
+	}
+	gl, rec := gitlab(t, "gitlab-org/gitlab", reply{file: "types.json"}, reply{file: "resolve.json"})
+	if err := gl.CheckParent(649865, 629994); err != nil || len(rec.calls) != 2 {
+		t.Fatalf("got %v, calls %q", err, rec.calls)
+	}
+}
+
+// When GitLab cannot say what a change of type would drop, or names a widget plandeck cannot check, the
+// change is refused: nothing is lost silently.
+func TestGitLabCheckParentWhenLossIsUnknown(t *testing.T) {
+	gl, _ := gitlab(t, "gitlab-org/gitlab", reply{file: "types.json"}, reply{file: "resolve-loose.json"},
+		reply{body: `{"errors":[{"message":"Field 'unavailableWidgetsOnConversion' doesn't exist on type 'WorkItemType'"}]}`, code: 1,
+			stderr: "glab: Field 'unavailableWidgetsOnConversion' doesn't exist on type 'WorkItemType'\n"})
+	refused(t, gl.CheckParent(629994, 649817), "#629994 cannot become a GitLab task: GitLab does not tell which of its data the change would drop")
+	gl, _ = gitlab(t, "gitlab-org/gitlab", reply{file: "types.json"}, reply{file: "resolve-loose.json"},
+		reply{body: `{"data":{"currentUser":{"username":"plandeck-test"},"project":{"fullPath":"gitlab-org/gitlab","workItemTypes":{"nodes":[` +
+			`{"name":"Issue","unavailableWidgetsOnConversion":[{"type":"REQUESTER"}]}]}}}}`})
+	refused(t, gl.CheckParent(629994, 649817), "#629994 cannot become a GitLab task: plandeck cannot tell whether it would lose its requester")
+}
+
+// SetParent turns an issue into a GitLab task first, then links it.
+func TestGitLabSetParentConvertsAnIssue(t *testing.T) {
+	gl, rec := gitlab(t, "gitlab-org/gitlab", reply{file: "types.json"}, reply{file: "resolve-loose.json"},
+		reply{file: "unavailable.json"}, reply{file: "widgets-empty.json"}, reply{body: glUpdated}, reply{body: glUpdated})
+	if err := gl.SetParent(629994, 649817); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.calls) != 6 {
+		t.Fatalf("calls %q", rec.calls)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[4], "workItemConvert")); got != `{"id":"`+glUnderEpic+`","workItemTypeId":"`+glTaskType+`"}` {
+		t.Fatalf("workItemConvert %s", got)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[5], "workItemUpdate")); got != `{"hierarchyWidget":{"parentId":"`+glIssue+`"},"id":"`+glUnderEpic+`"}` {
+		t.Fatalf("workItemUpdate %s", got)
+	}
+}
+
+// SetParent on a GitLab task only links it; a refusal writes nothing.
+func TestGitLabSetParentOfATask(t *testing.T) {
+	gl, rec := gitlab(t, "gitlab-org/gitlab", reply{file: "types.json"}, reply{file: "resolve.json"}, reply{body: glUpdated})
+	if err := gl.SetParent(649865, 629994); err != nil {
+		t.Fatal(err)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[2], "workItemUpdate")); got != `{"hierarchyWidget":{"parentId":"`+glUnderEpic+`"},"id":"`+glTask+`"}` {
+		t.Fatalf("workItemUpdate %s", got)
+	}
+	gl, rec = gitlab(t, "gitlab-org/gitlab", reply{file: "types.json"}, reply{file: "resolve.json"})
+	refused(t, gl.SetParent(649817, 629994), "#649817 cannot become a GitLab task: it has children #649865")
+	if len(rec.calls) != 2 {
+		t.Fatalf("calls %q", rec.calls)
+	}
+}
+
+// Removing the Parent leaves a GitLab task a task; without a Parent there is nothing to remove.
+func TestGitLabRemoveParent(t *testing.T) {
+	gl, rec := gitlab(t, "gitlab-org/gitlab", reply{file: "resolve.json"}, reply{body: glUpdated})
+	if err := gl.SetParent(649865, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := asJSON(t, glMutation(t, rec.calls[1], "workItemUpdate")); got != `{"hierarchyWidget":{"parentId":null},"id":"`+glTask+`"}` {
+		t.Fatalf("workItemUpdate %s", got)
+	}
+	gl, rec = gitlab(t, "gitlab-org/gitlab", reply{file: "resolve.json"})
+	if err := gl.SetParent(649817, 0); err != nil || len(rec.calls) != 1 {
+		t.Fatalf("got %v, calls %q", err, rec.calls)
+	}
+}
