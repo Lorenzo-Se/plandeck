@@ -85,6 +85,8 @@ func runWith(env source.Env, args []string, cwd string, stdout, stderr io.Writer
 		return runTask(cmd, args[1:], cwd, detect(cwd, choice, env), stdout, stderr)
 	case "show":
 		return runShow(args[1:], detect(cwd, choice, env), stdout, stderr)
+	case "migrate":
+		return runMigrate(args[1:], cwd, choice, env, stdout, stderr)
 	case "next", "check", "serve":
 	default:
 		fmt.Fprint(stderr, usage)

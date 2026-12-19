@@ -25,6 +25,9 @@ func (s *TOML) Key() string { return s.path }
 
 func (s *TOML) Dir() string { return filepath.Dir(s.path) }
 
+// File returns the path of the file and its name for messages.
+func (s *TOML) File() (path, display string) { return s.path, s.display }
+
 func (s *TOML) Load() (roadmap.Roadmap, []string) { return roadmap.Load(s.path, s.display) }
 
 func (s *TOML) Watch() Live {
