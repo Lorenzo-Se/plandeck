@@ -190,6 +190,9 @@ func apply(r roadmap.Roadmap, c Change) (roadmap.Roadmap, Result, *Refused) {
 			return r, res, Refuse("%s is already done", t.ID)
 		}
 		t.Status = roadmap.Done
+		if c.Comment != "" {
+			t.Comment = c.Comment
+		}
 	case Reopen:
 		if t.Status != roadmap.Done {
 			return r, res, Refuse("%s is not done", t.ID)

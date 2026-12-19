@@ -116,9 +116,16 @@ func TestStopSetsARunningTaskOpen(t *testing.T) {
 	changed(t, "H.1 stopped\n", "status = \"running\"", "status = \"open\"", "stop", "H.1")
 }
 
-// The TOML source has no place for the comment: done takes it, as in the issue source, and changes only the status.
+// done stores its comment on the task as a comment key, after the task's last line.
 func TestDoneClosesATaskWithAComment(t *testing.T) {
-	changed(t, "H.1 done\n", "status = \"running\"", "status = \"done\"", "done", "H.1", "--comment", "posts work on both gardens")
+	changed(t, "H.1 done\n", "status = \"running\"\nafter = [\"A.1\"]\n",
+		"status = \"done\"\nafter = [\"A.1\"]\ncomment = \"posts work on both gardens\"\n",
+		"done", "H.1", "--comment", "posts work on both gardens")
+}
+
+// Without a comment, done changes only the status.
+func TestDoneWithoutACommentSetsOnlyTheStatus(t *testing.T) {
+	changed(t, "H.1 done\n", "status = \"running\"", "status = \"done\"", "done", "H.1")
 }
 
 func TestDoneRefusedWhileANeedsIsOpen(t *testing.T) {

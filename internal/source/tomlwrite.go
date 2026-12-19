@@ -80,7 +80,11 @@ func (tx *tomlTx) edit(c write.Change, after roadmap.Roadmap) (string, error) {
 		}
 		return tomledit.EditTask(text, c.ID, e)
 	case write.Start, write.Stop, write.Done, write.Reopen:
-		return tomledit.SetStatus(text, c.ID, string(statusOf(after, c.ID)))
+		text, err := tomledit.SetStatus(text, c.ID, string(statusOf(after, c.ID)))
+		if err != nil || c.Op != write.Done || c.Comment == "" {
+			return text, err
+		}
+		return tomledit.EditTask(text, c.ID, tomledit.Edit{Comment: &c.Comment})
 	case write.Drop:
 		return tomledit.RemoveTask(text, c.ID)
 	}
@@ -105,7 +109,7 @@ func taskIn(r roadmap.Roadmap, id string) (roadmap.Task, string) {
 func (tx *tomlTx) CheckParent(string, string) error { return nil }
 
 // sameRoadmap reports whether a and b hold the same groups and tasks; an empty list equals a missing one, and
-// a note's line endings do not count (a multi-line note in a CRLF file reads back with CRLF).
+// the line endings of a note or comment do not count (a multi-line one in a CRLF file reads back with CRLF).
 func sameRoadmap(a, b roadmap.Roadmap) bool {
 	return reflect.DeepEqual(normal(a), normal(b))
 }
@@ -125,6 +129,7 @@ func normal(r roadmap.Roadmap) roadmap.Roadmap {
 			t.Needs = append([]string{}, t.Needs...)
 			t.After = append([]string{}, t.After...)
 			t.Note = strings.ReplaceAll(t.Note, "\r\n", "\n")
+			t.Comment = strings.ReplaceAll(t.Comment, "\r\n", "\n")
 		}
 	}
 	return r
