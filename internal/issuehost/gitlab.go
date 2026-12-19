@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -272,4 +274,36 @@ func glabMessage(stderr string) string {
 func GitLabKnows(host string, run Runner) bool {
 	_, err := run("glab", "auth", "status", "--hostname", host)
 	return err == nil
+}
+
+// GitLabExec runs glab on this machine for host: tokens in the environment stay only when they are meant for
+// host (gitLabEnv).
+func GitLabExec(host string) Runner {
+	return func(name string, args ...string) ([]byte, error) {
+		return execEnv(gitLabEnv(os.Environ(), host), name, args...)
+	}
+}
+
+// gitLabTokens are the environment variables glab takes a token from, for whatever host it talks to.
+var gitLabTokens = []string{"GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"}
+
+// gitLabEnv returns env without glab's token variables unless host is the host they are meant for:
+// GITLAB_HOST (a host name or a URL), gitlab.com when it is unset.
+func gitLabEnv(env []string, host string) []string {
+	tokenHost := "gitlab.com"
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "GITLAB_HOST="); ok && v != "" {
+			tokenHost = v
+			if u, err := url.Parse(v); err == nil && u.Host != "" {
+				tokenHost = u.Hostname()
+			}
+		}
+	}
+	if strings.EqualFold(host, tokenHost) {
+		return env
+	}
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(gitLabTokens, name)
+	})
 }

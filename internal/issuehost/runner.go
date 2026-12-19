@@ -24,8 +24,14 @@ func (e *ExitError) Error() string {
 
 // Exec runs the command on this machine.
 func Exec(name string, args ...string) ([]byte, error) {
+	return execEnv(nil, name, args...)
+}
+
+// execEnv runs the command on this machine with the environment env; nil: this process's environment.
+func execEnv(env []string, name string, args ...string) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(name, args...)
+	cmd.Env = env
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
 	if ee, ok := errors.AsType[*exec.ExitError](err); ok {

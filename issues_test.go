@@ -291,8 +291,8 @@ func gitlab(t *testing.T, remote, project string, issues ...issuehost.Issue) (st
 	return dir, h
 }
 
-// A GitLab origin selects the issue source: on gitlab.com, on a host named gitlab, or on any host glab is
-// logged in to; subgroups belong to the project path.
+// A GitLab origin selects the issue source: on gitlab.com, or on any host glab is logged in to; subgroups
+// belong to the project path.
 func TestNextFromGitLabIssues(t *testing.T) {
 	for _, tc := range []struct {
 		remote, project string
@@ -301,7 +301,7 @@ func TestNextFromGitLabIssues(t *testing.T) {
 		{"https://gitlab.com/acme/garden.git", "gitlab.com/acme/garden", nil},
 		{"git@gitlab.com:acme/garden.git", "gitlab.com/acme/garden", nil},
 		{"https://gitlab.com/acme/plants/garden", "gitlab.com/acme/plants/garden", nil},
-		{"ssh://git@gitlab.example.com:2222/acme/garden.git", "gitlab.example.com/acme/garden", nil},
+		{"ssh://git@gitlab.example.com:2222/acme/garden.git", "gitlab.example.com/acme/garden", []string{"gitlab.example.com"}},
 		{"https://git.example.com/acme/garden.git", "git.example.com/acme/garden", []string{"git.example.com"}},
 	} {
 		dir, h := gitlab(t, tc.remote, tc.project, garden...)
@@ -316,15 +316,31 @@ func TestNextFromGitLabIssues(t *testing.T) {
 	}
 }
 
-// A host that is neither GitHub nor known as GitLab is no issue source, unless --source issues says so.
-func TestUnknownHostIsGitLabOnlyWhenAsked(t *testing.T) {
+// A host is GitLab only when glab is logged in to it: a host named gitlab.<domain> is trusted no more than
+// any other, so that a cloned repository cannot make glab send its token to a host of its choice.
+func TestHostNamedGitLabIsNotTrusted(t *testing.T) {
+	dir, h := gitlab(t, "https://gitlab.evil.example/acme/garden.git", "gitlab.evil.example/acme/garden", garden...)
+	if out, errOut, code := runEnv(h.env(), dir, "next"); out != "" ||
+		errOut != "no docs/roadmap.toml in this folder or above (run plandeck init)\n" || code != 1 || len(h.opened) != 0 {
+		t.Fatalf("got %q %q %d, opened %q", out, errOut, code, h.opened)
+	}
+}
+
+// --source issues on a host glab is not logged in to asks for the host to be named instead of trying it.
+func TestSourceIssuesOnUnknownHost(t *testing.T) {
 	dir, h := gitlab(t, "https://git.example.com/acme/garden.git", "git.example.com/acme/garden", garden...)
 	if out, errOut, code := runEnv(h.env(), dir, "next"); out != "" ||
 		errOut != "no docs/roadmap.toml in this folder or above (run plandeck init)\n" || code != 1 || len(h.opened) != 0 {
 		t.Fatalf("detected: got %q %q %d, opened %q", out, errOut, code, h.opened)
 	}
+	out, errOut, code := runEnv(h.env(), dir, "next", "--source", "issues")
+	if out != "" || errOut != "git.example.com is not a GitLab host glab is logged in to: run glab auth login --hostname git.example.com, "+
+		"or name the repository with --repo host/group/project\n" || code != 1 || len(h.opened) != 0 {
+		t.Fatalf("--source issues: got %q %q %d, opened %q", out, errOut, code, h.opened)
+	}
+	h.glab = []string{"git.example.com"}
 	if out, errOut, code := runEnv(h.env(), dir, "next", "--source", "issues"); out != gardenNext || code != 0 {
-		t.Fatalf("--source issues: got %q %q %d", out, errOut, code)
+		t.Fatalf("--source issues, logged in: got %q %q %d", out, errOut, code)
 	}
 }
 

@@ -88,7 +88,7 @@ type Env struct {
 	GitHub func(owner, name string) issuehost.Host // nil: gh on this machine
 	GitLab func(host, path string) issuehost.Host  // nil: glab on this machine
 	// OnGitLab reports whether host is a GitLab instance, for an origin remote on a host that is neither
-	// github.com nor named after GitLab; nil: whether glab is logged in to it.
+	// github.com nor gitlab.com; nil: whether glab is logged in to it.
 	OnGitLab func(host string) bool
 	Now      func() time.Time // nil: time.Now
 }
@@ -127,16 +127,13 @@ func Detect(cwd string, choice Choice, env Env) (Source, error) {
 		}
 	} else {
 		onGitLab := env.OnGitLab
-		switch {
-		case choice.Source == "issues":
-			onGitLab = func(string) bool { return true } // the issue source was asked for: try GitLab
-		case onGitLab == nil:
-			onGitLab = func(host string) bool { return issuehost.GitLabKnows(host, issuehost.Exec) }
+		if onGitLab == nil {
+			onGitLab = func(host string) bool { return issuehost.GitLabKnows(host, issuehost.GitLabExec(host)) }
 		}
-		var ok bool
-		if r, ok = origin(cwd, onGitLab); !ok {
+		var err error
+		if r, err = origin(cwd, onGitLab); err != nil {
 			if choice.Source == "issues" {
-				return nil, errors.New("no GitHub or GitLab origin remote here: name the repository with --repo owner/name or --repo host/group/project")
+				return nil, err
 			}
 			return nil, ErrNone
 		}
@@ -155,7 +152,9 @@ func Detect(cwd string, choice Choice, env Env) (Source, error) {
 	}
 	open := env.GitLab
 	if open == nil {
-		open = func(host, path string) issuehost.Host { return issuehost.NewGitLab(host, path, issuehost.Exec) }
+		open = func(host, path string) issuehost.Host {
+			return issuehost.NewGitLab(host, path, issuehost.GitLabExec(host))
+		}
 	}
 	return NewIssues(open(r.host, r.path), r.host+"/"+r.path, cwd, now), nil
 }
@@ -196,26 +195,35 @@ func gitLabRepo(host, path string) (hostRepo, bool) {
 }
 
 // origin returns the repository of the origin remote of the git repository that holds cwd: on github.com, or
-// on a GitLab host (gitlab.com, a host named gitlab.<domain>, or any host onGitLab confirms). ok is false when
-// there is none.
-func origin(cwd string, onGitLab func(host string) bool) (r hostRepo, ok bool) {
+// on a GitLab host. A host is GitLab when it is gitlab.com or when onGitLab confirms it (glab is logged in to
+// it); a name like gitlab.<domain> proves nothing, as a cloned repository chooses its own origin and glab
+// would send that host a token. The error says why there is none.
+func origin(cwd string, onGitLab func(host string) bool) (hostRepo, error) {
+	none := errors.New("no GitHub or GitLab origin remote here: name the repository with --repo owner/name or --repo host/group/project")
 	out, err := exec.Command("git", "-C", cwd, "remote", "get-url", "origin").Output()
 	if err != nil {
-		return hostRepo{}, false
+		return hostRepo{}, none
 	}
 	host, path, ok := remoteHostPath(strings.TrimSpace(string(out)))
 	if !ok {
-		return hostRepo{}, false
+		return hostRepo{}, none
 	}
 	host = strings.ToLower(host)
 	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
-	if host == "github.com" {
-		return gitHubRepo(path)
+	var r hostRepo
+	switch {
+	case host == "github.com":
+		r, ok = gitHubRepo(path)
+	case host == "gitlab.com" || onGitLab(host):
+		r, ok = gitLabRepo(host, path)
+	default:
+		return hostRepo{}, fmt.Errorf("%s is not a GitLab host glab is logged in to: run glab auth login --hostname %s, "+
+			"or name the repository with --repo host/group/project", host, host)
 	}
-	if host == "gitlab.com" || strings.HasPrefix(host, "gitlab.") || onGitLab(host) {
-		return gitLabRepo(host, path)
+	if !ok {
+		return hostRepo{}, none
 	}
-	return hostRepo{}, false
+	return r, nil
 }
 
 // remoteHostPath splits a git remote URL into host and path: scheme://[user@]host[:port]/path, or the scp-like

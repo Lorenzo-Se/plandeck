@@ -182,3 +182,30 @@ func TestGitLabKnows(t *testing.T) {
 		}
 	}
 }
+
+// glab sends a token from the environment to whatever host it talks to, so the environment keeps those tokens
+// only for the host they are meant for: GITLAB_HOST, gitlab.com when it is unset.
+func TestGitLabEnvKeepsTokensForTheirHostOnly(t *testing.T) {
+	tokens := []string{"GITLAB_TOKEN=t1", "GITLAB_ACCESS_TOKEN=t2", "OAUTH_TOKEN=t3"}
+	base := []string{"PATH=/bin", "HOME=/home/me"}
+	withTokens := append(append([]string{}, base...), tokens...)
+	for _, tc := range []struct {
+		env  []string
+		host string
+		want []string
+	}{
+		{withTokens, "gitlab.com", withTokens},
+		{withTokens, "GitLab.com", withTokens},
+		{withTokens, "gitlab.evil.example", base},
+		{append([]string{"GITLAB_HOST=https://git.example.com:8443"}, withTokens...), "git.example.com",
+			append([]string{"GITLAB_HOST=https://git.example.com:8443"}, withTokens...)},
+		{append([]string{"GITLAB_HOST=git.example.com"}, withTokens...), "git.example.com",
+			append([]string{"GITLAB_HOST=git.example.com"}, withTokens...)},
+		{append([]string{"GITLAB_HOST=git.example.com"}, withTokens...), "gitlab.com",
+			append([]string{"GITLAB_HOST=git.example.com"}, base...)},
+	} {
+		if got := gitLabEnv(tc.env, tc.host); !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%q for %s: got %q, want %q", tc.env, tc.host, got, tc.want)
+		}
+	}
+}
